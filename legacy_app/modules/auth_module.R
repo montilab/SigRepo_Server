@@ -194,18 +194,33 @@ auth_profile_modal <- function(user_tbl) {
   )
 }
 
+# Tells the browser which sign-in token to keep, or with NULL to forget the
+# one it has. app.js holds it in localStorage, where every tab can read it.
+notify_browser_of_token <- function(session, token) {
+  session$sendCustomMessage("sigrepo-session", list(token = token))
+}
+
 # Returns the per-user connection handler and the signed-in user's row as
 # reactives (NULL while signed out), plus the four dialog messages, which the
 # tests read.
+#
+# `session_store` (utils/session_store.R) is what lets a second tab or a
+# reload stay signed in: a sign-in issues a token, the browser keeps it, and a
+# new session that presents it as input$session_token gets the same handler
+# back. Without a store none of that happens and every session signs in by
+# the form.
 auth_server <- function(input, output, session, conn_handler,
                         search_user_fn = SigRepo::searchUser,
                         validate_fn = validateUser,
                         new_conn_fn = SigRepo::newConnHandler,
                         register_fn = register_new_user,
                         reset_fn = request_password_reset,
-                        update_user_fn = SigRepo::updateUser) {
+                        update_user_fn = SigRepo::updateUser,
+                        session_store = NULL,
+                        notify_browser_fn = notify_browser_of_token) {
   user_conn_handler <- shiny::reactiveVal(NULL)
   user_login_info <- shiny::reactiveVal(NULL)
+  session_token <- shiny::reactiveVal(NULL)
 
   login_message <- shiny::reactiveVal(NULL)
   register_message <- shiny::reactiveVal(NULL)
@@ -222,6 +237,14 @@ auth_server <- function(input, output, session, conn_handler,
   show_signed_in <- function(signed_in) {
     shinyjs::toggle(id = "login-wrapper", condition = !signed_in)
     shinyjs::toggle(id = "content-wrapper", condition = signed_in)
+  }
+
+  # The stored copy follows a password or an email change, so the next tab
+  # is restored with what is true now.
+  remember_in_store <- function() {
+    if (!is.null(session_store) && !is.null(session_token())) {
+      session_store$update(session_token(), user_conn_handler(), user_login_info())
+    }
   }
 
   # ---- sign in and out ------------------------------------------------------
@@ -273,7 +296,48 @@ auth_server <- function(input, output, session, conn_handler,
     user_conn_handler(user_conn)
     user_login_info(user_tbl)
     show_signed_in(TRUE)
+
+    if (!is.null(session_store)) {
+      session_token(session_store$issue(user_conn, user_tbl))
+      notify_browser_fn(session, session_token())
+    }
   }, ignoreInit = TRUE)
+
+  # A new tab or a reload: app.js presents the token the browser kept. The
+  # account is validated again rather than trusted from the stored copy, since
+  # a password can change or an account be deactivated between tabs.
+  shiny::observeEvent(input$session_token, {
+    if (is.null(session_store) || !is.null(user_conn_handler())) {
+      return()
+    }
+
+    token <- input$session_token
+    stored <- session_store$lookup(token)
+    user_tbl <- if (is.null(stored)) {
+      NULL
+    } else {
+      base::tryCatch(
+        validate_fn(conn_handler = stored$user_conn),
+        error = function(e) {
+          base::message("Restoring a sign-in failed: ", conditionMessage(e))
+          NULL
+        }
+      )
+    }
+
+    if (!is.data.frame(user_tbl) || nrow(user_tbl) == 0) {
+      session_store$revoke(token)
+      notify_browser_fn(session, NULL)
+      return()
+    }
+
+    session_store$update(token, stored$user_conn, user_tbl)
+    session_token(token)
+    user_conn_handler(stored$user_conn)
+    user_login_info(user_tbl)
+    show_signed_in(TRUE)
+    notify_browser_fn(session, token)
+  })
 
   output$login_error_message <- shiny::renderUI({
     shiny::req(login_message())
@@ -285,7 +349,14 @@ auth_server <- function(input, output, session, conn_handler,
     shiny::HTML(base::sprintf("%s", user_login_info()$user_name))
   })
 
+  # Revoking the token signs out every tab: app.js reloads the others when
+  # the browser's copy disappears, and their reload finds no token.
   shiny::observeEvent(input$log_out_btn, {
+    if (!is.null(session_store) && !is.null(session_token())) {
+      session_store$revoke(session_token())
+      session_token(NULL)
+      notify_browser_fn(session, NULL)
+    }
     user_conn_handler(NULL)
     user_login_info(NULL)
     show_signed_in(FALSE)
@@ -375,6 +446,7 @@ auth_server <- function(input, output, session, conn_handler,
     shiny::updateTextInput(session, "profile_email", value = email)
     user_tbl$user_email <- email
     user_login_info(user_tbl)
+    remember_in_store()
     profile_message("Your email has been changed and updated.")
   }, ignoreInit = TRUE)
 
@@ -398,6 +470,7 @@ auth_server <- function(input, output, session, conn_handler,
     user_conn <- user_conn_handler()
     user_conn$password <- password
     user_conn_handler(user_conn)
+    remember_in_store()
     profile_message("Your password has been changed and updated.")
   }, ignoreInit = TRUE)
 
@@ -411,6 +484,7 @@ auth_server <- function(input, output, session, conn_handler,
   list(
     user_conn_handler = user_conn_handler,
     user_login_info = user_login_info,
+    session_token = session_token,
     messages = list(
       login = login_message,
       register = register_message,

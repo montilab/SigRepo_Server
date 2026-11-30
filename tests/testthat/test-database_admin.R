@@ -19,7 +19,8 @@ test_that("generate_db_schema (re)creates every expected table regardless of the
     "organisms", "phenotypes", "platforms", "proteomics_features", "sample_types",
     "signature_access", "signature_collection_access", "signature_feature_set", "signatures",
     "transcriptomics_features", "users", "metabolite_reference", "metabolite_xref",
-    "signature_feature_set_ambiguity", "genetic_variants_features", "schema_migrations"
+    "signature_feature_set_ambiguity", "genetic_variants_features", "gene_orthologs",
+    "schema_migrations"
   )
   expect_true(all(expected %in% tables))
 })

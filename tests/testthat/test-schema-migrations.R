@@ -57,7 +57,29 @@ test_that("a missing record is pending, and the boot check names it", {
     assert_schema_migrated(db_connect_local, server_path()),
     "2026-09-25-rename-type-platform.sql"
   )
-  expect_error(assert_schema_migrated(db_connect_local, server_path()), "update_sigrepo.sh")
+  expect_error(assert_schema_migrated(db_connect_local, server_path()), "scripts/migrate.sh")
+})
+
+test_that("SIGREPO_SKIP_SCHEMA_CHECK reports a pending migration and does not stop", {
+  skip_if_no_test_db()
+  on.exit(reseed_test_db())
+
+  generate_db_schema(server_path())
+  conn <- db_connect_local()
+  DBI::dbGetQuery(conn, "DELETE FROM schema_migrations WHERE name = '2026-09-25-rename-type-platform.sql'")
+
+  old <- Sys.getenv("SIGREPO_SKIP_SCHEMA_CHECK", unset = NA)
+  Sys.setenv(SIGREPO_SKIP_SCHEMA_CHECK = "1")
+  on.exit(
+    if (is.na(old)) Sys.unsetenv("SIGREPO_SKIP_SCHEMA_CHECK") else Sys.setenv(SIGREPO_SKIP_SCHEMA_CHECK = old),
+    add = TRUE
+  )
+
+  expect_message(
+    result <- assert_schema_migrated(db_connect_local, server_path()),
+    "2026-09-25-rename-type-platform.sql"
+  )
+  expect_false(result)
 })
 
 test_that("a database with tables but no schema_migrations table is entirely pending", {

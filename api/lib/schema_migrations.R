@@ -77,6 +77,11 @@ pending_schema_migrations <- function(conn, sigrepo_server_path = base::Sys.gete
   base::setdiff(shipped_schema_migrations(sigrepo_server_path), recorded)
 }
 
+# TRUE when SIGREPO_SKIP_SCHEMA_CHECK asks the boot check to report and not stop.
+schema_check_skipped <- function() {
+  base::tolower(base::trimws(base::Sys.getenv("SIGREPO_SKIP_SCHEMA_CHECK"))) %in% c("1", "true", "yes")
+}
+
 # Stop unless the database has every shipped migration. `connect` is a
 # function returning a connection, so that a database which cannot be reached
 # at boot is reported and tolerated: the API has always been able to start
@@ -95,15 +100,29 @@ assert_schema_migrated <- function(connect, sigrepo_server_path = base::Sys.gete
   }
 
   if (base::length(pending) > 0) {
-    base::stop(base::sprintf(
-      base::paste(
-        "The database is behind this version of SigRepo: %d schema migration(s) have not been applied (%s).",
-        "On an installed instance, run update_sigrepo.sh.",
-        "Anywhere else, run scripts/migrate.sh; see mysql/migrations/README.md.",
-        "The API will not start until then, because its queries assume the migrated schema."
-      ),
+    behind <- base::sprintf(
+      "The database is behind this version of SigRepo: %d schema migration(s) have not been applied (%s).",
       base::length(pending),
       base::paste(pending, collapse = ", ")
+    )
+
+    # The way out when a migration cannot be applied yet and the API has to
+    # come back up meanwhile. Routes that touch the unmigrated tables will
+    # fail per request, which is what the check exists to prevent, so this is
+    # for an operator who has read which migrations are pending.
+    if (schema_check_skipped()) {
+      base::message(
+        behind, " Starting anyway because SIGREPO_SKIP_SCHEMA_CHECK is set; ",
+        "routes that need the migrated schema will fail until scripts/migrate.sh has run."
+      )
+      return(base::invisible(FALSE))
+    }
+
+    base::stop(base::paste(
+      behind,
+      "Run scripts/migrate.sh; see mysql/migrations/README.md.",
+      "The API will not start until then, because its queries assume the migrated schema.",
+      "To start it regardless, set SIGREPO_SKIP_SCHEMA_CHECK=1."
     ))
   }
 

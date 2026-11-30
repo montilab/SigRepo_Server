@@ -13,12 +13,13 @@ Requires MySQL 8.0 or later.
 
 ## Applying migrations
 
-An installed instance does not need this section: `update_sigrepo.sh` takes a
-backup, runs the migrations that ship in the release it is moving to, and
-checks the result.
+`update_sigrepo.sh`, the updater for installed instances, is not written yet
+(#149). Once it exists an installed instance will not need this section: the
+updater takes a backup, runs the migrations that ship in the release it is
+moving to, and checks the result. Until then every instance follows the steps
+below.
 
-Everywhere else (the local stack, montilab.bu.edu, sigrepo.org), from the
-repository root:
+On the local stack, montilab.bu.edu and sigrepo.org, from the repository root:
 
 ```bash
 scripts/migrate.sh --container sigrepo-mysql --status   # what is pending
@@ -74,6 +75,12 @@ If the migration needs code that lives in the image and not in this checkout
 (the `SigRepo` client, `OmicSignature`), pull the rebuilt image before step 4.
 A `git pull` and a restart do not update either package: both are installed
 into the image at build time, and nothing loads them from a bind mount.
+
+If a migration stops on a host and the API has to come back before it is
+sorted out, start the API with `SIGREPO_SKIP_SCHEMA_CHECK=1`. The check then
+logs the pending migrations and lets the API start. Routes that touch the
+unmigrated tables fail per request until the migration is applied, so remove
+the variable once `scripts/migrate.sh --status` shows nothing pending.
 
 ## Writing a migration
 
@@ -162,8 +169,8 @@ by hand with the mysql client, then delete the migration's row from
 `schema_migrations`, and run the code that matches the rolled back schema. The
 runner never applies a file named `*-rollback.sql`, wherever it is.
 
-For an installed instance the way back is `update_sigrepo.sh --restore`, which
-reloads the dump taken before the update.
+For an installed instance the way back will be `update_sigrepo.sh --restore`
+(#149), which reloads the dump taken before the update.
 
 ## Migrations in this directory
 
@@ -180,13 +187,15 @@ reloads the dump taken before the update.
 | `2026-08-26-assay-type-genetic-variants.sql` | Makes `genetic_variants` the fifth `assay_type`, rewriting `snps` and `genetic_variations` |
 | `2026-09-13-signature-feature-set-keys.sql` | Gives `signature_feature_set` the production keys, nullability and two new columns |
 | `2026-09-25-rename-type-platform.sql` | Renames `signatures.direction_type` to `type` and `platforms.platform_name` to `platform` |
+| `2026-11-02-gene-orthologs.sql` | Creates the `gene_orthologs` reference table, empty until `POST /update_orthologs` fills it |
 
-All but the last were written on 2026-09-30, after the fact, for schema
+All but the last two were written on 2026-09-30, after the fact, for schema
 changes that had shipped without a migration. Each is dated by the commit that
 changed `mysql/schema/`, so they apply in the order the changes were made.
 
 Schema history in this repository starts on 2025-09-18. A database built
 before that, or from one of the commits between 2025-12-11 and 2026-06-23
 whose schema files were not valid SQL, has a schema there is no record of.
-`update_sigrepo.sh` detects that by comparing the migrated schema with
-`mysql/expected_schema.tsv` and stops.
+`scripts/schema_fingerprint.sh --verify mysql/expected_schema.tsv` shows that
+by comparing the migrated schema with the expected one, and `update_sigrepo.sh`
+will stop on it.

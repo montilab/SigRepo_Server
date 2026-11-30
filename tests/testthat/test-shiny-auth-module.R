@@ -11,6 +11,7 @@ for (pkg in c("shinyjs", "shiny", "dplyr")) {
 source(testthat::test_path("../../api/lib/user.R"), local = globalenv())
 source(testthat::test_path("../../legacy_app/utils/utils.R"), local = globalenv())
 source(testthat::test_path("../../legacy_app/utils/auth_utils.R"), local = globalenv())
+source(testthat::test_path("../../legacy_app/utils/session_store.R"), local = globalenv())
 source(testthat::test_path("../../legacy_app/modules/auth_module.R"), local = globalenv())
 
 auth_known_users <- data.frame(
@@ -50,7 +51,9 @@ run_auth <- function(expr,
                      new_conn_fn = function(...) list(...),
                      register_fn = function(...) list(ok = TRUE, reason = "registered"),
                      reset_fn = function(identifier) list(ok = TRUE, reason = "sent"),
-                     update_user_fn = function(...) invisible(NULL)) {
+                     update_user_fn = function(...) invisible(NULL),
+                     session_store = NULL,
+                     notify_browser_fn = function(session, token) invisible(NULL)) {
   # The server closure and the holder its return value lands in are spliced
   # into the quoted expression, so it does not matter which environment
   # testServer() evaluates it in.
@@ -64,7 +67,9 @@ run_auth <- function(expr,
       new_conn_fn = new_conn_fn,
       register_fn = register_fn,
       reset_fn = reset_fn,
-      update_user_fn = update_user_fn
+      update_user_fn = update_user_fn,
+      session_store = session_store,
+      notify_browser_fn = notify_browser_fn
     )
   }
   later::with_temp_loop(eval(bquote(testServer(.(server), {
@@ -265,4 +270,162 @@ test_that("the sign-in card renders with the ids the scripts rely on", {
   for (id in c("username", "password", "sign_in_btn", "forget_password", "register", "login_error_message")) {
     expect_true(grepl(paste0('id="', id, '"'), html, fixed = TRUE) || grepl(paste0("id='", id, "'"), html, fixed = TRUE), info = id)
   }
+})
+
+# ---- the sign-in token (issue #169) -----------------------------------------
+#
+# A new tab or a reload is a new Shiny session. The browser keeps a token and
+# presents it as input$session_token when it connects; the store maps it back
+# to the handler. `told` records what the browser was told to keep: a token,
+# or NULL to forget the one it has.
+
+# Records the token argument of every notify_browser_fn call.
+browser_recorder <- function() {
+  told <- list()
+  list(
+    told = function() told,
+    last = function() told[[length(told)]],
+    fn = function(session, token) {
+      told[length(told) + 1] <<- list(token)
+      invisible(NULL)
+    }
+  )
+}
+
+test_that("a good sign-in issues a token for that user and hands it to the browser", {
+  store <- new_session_store()
+  browser <- browser_recorder()
+  run_auth(session_store = store, notify_browser_fn = browser$fn, {
+    sign_in_as(session, "ann", "secret")
+
+    token <- auth$session_token()
+    expect_match(token, "^[0-9a-f]{64}$")
+    expect_equal(browser$told(), list(token))
+    expect_equal(store$lookup(token)$user_conn, auth$user_conn_handler())
+    expect_equal(store$lookup(token)$user_tbl$user_name, "ann")
+  })
+})
+
+test_that("a failed sign-in issues nothing", {
+  store <- new_session_store()
+  browser <- browser_recorder()
+  run_auth(session_store = store, notify_browser_fn = browser$fn,
+           validate_fn = function(conn_handler) stop("Access denied"), {
+    sign_in_as(session, "ann", "wrong")
+
+    expect_null(auth$session_token())
+    expect_equal(store$size(), 0L)
+    expect_length(browser$told(), 0)
+  })
+})
+
+test_that("a tab that presents a live token is signed in without the form", {
+  store <- new_session_store()
+  token <- store$issue(list(user = "ann", password = "secret"), auth_known_users[1, , drop = FALSE])
+  browser <- browser_recorder()
+  run_auth(session_store = store, notify_browser_fn = browser$fn, {
+    session$setInputs(session_token = token)
+
+    expect_equal(auth$user_conn_handler(), list(user = "ann", password = "secret"))
+    expect_equal(auth$user_login_info()$user_name, "ann")
+    expect_equal(auth$session_token(), token)
+    expect_equal(browser$last(), token)
+    expect_null(auth$messages$login())
+  })
+})
+
+test_that("a restored tab reads the user row afresh, not the copy from sign-in", {
+  store <- new_session_store()
+  stale <- transform(auth_known_users[1, , drop = FALSE], user_email = "old@example.org")
+  token <- store$issue(list(user = "ann", password = "secret"), stale)
+  validated <- recorder(auth_known_users[1, , drop = FALSE])
+  run_auth(session_store = store, validate_fn = validated$fn, {
+    session$setInputs(session_token = token)
+
+    expect_equal(validated$calls()[[1]]$conn_handler, list(user = "ann", password = "secret"))
+    expect_equal(auth$user_login_info()$user_email, "ann@example.org")
+    expect_equal(store$lookup(token)$user_tbl$user_email, "ann@example.org")
+  })
+})
+
+test_that("a token the store does not know leaves the tab signed out and is forgotten", {
+  store <- new_session_store()
+  browser <- browser_recorder()
+  run_auth(session_store = store, notify_browser_fn = browser$fn, {
+    session$setInputs(session_token = "made-up")
+
+    expect_null(auth$user_conn_handler())
+    expect_null(auth$user_login_info())
+    expect_equal(browser$told(), list(NULL))
+  })
+})
+
+test_that("a token whose account no longer validates is revoked", {
+  # A password changed elsewhere, or an account deactivated since sign-in.
+  store <- new_session_store()
+  token <- store$issue(list(user = "ann", password = "secret"), auth_known_users[1, , drop = FALSE])
+  browser <- browser_recorder()
+  run_auth(session_store = store, notify_browser_fn = browser$fn,
+           validate_fn = function(conn_handler) stop("Access denied"), {
+    session$setInputs(session_token = token)
+
+    expect_null(auth$user_conn_handler())
+    expect_null(store$lookup(token))
+    expect_equal(browser$told(), list(NULL))
+  })
+})
+
+test_that("a token presented to a tab that is already signed in changes nothing", {
+  store <- new_session_store()
+  other <- store$issue(list(user = "bo", password = "x"), auth_known_users[2, , drop = FALSE])
+  run_auth(session_store = store, {
+    sign_in_as(session, "ann", "secret")
+    mine <- auth$session_token()
+    session$setInputs(session_token = other)
+
+    expect_equal(auth$session_token(), mine)
+    expect_equal(auth$user_login_info()$user_name, "ann")
+  })
+})
+
+test_that("signing out revokes the token and tells the browser to forget it", {
+  store <- new_session_store()
+  browser <- browser_recorder()
+  run_auth(session_store = store, notify_browser_fn = browser$fn, {
+    sign_in_as(session, "ann", "secret")
+    token <- auth$session_token()
+    session$setInputs(log_out_btn = 1)
+
+    expect_null(store$lookup(token))
+    expect_null(auth$session_token())
+    expect_equal(browser$told(), list(token, NULL))
+  })
+})
+
+test_that("a changed password and a changed email reach the token's stored copy", {
+  store <- new_session_store()
+  run_auth(session_store = store, {
+    sign_in_as(session, "ann", "secret")
+    token <- auth$session_token()
+
+    session$setInputs(new_profile_password = "changed")
+    session$setInputs(save_change_password = 1)
+    expect_equal(store$lookup(token)$user_conn$password, "changed")
+
+    session$setInputs(new_profile_email = "new@example.org")
+    session$setInputs(save_change_email = 1)
+    expect_equal(store$lookup(token)$user_tbl$user_email, "new@example.org")
+  })
+})
+
+test_that("without a store, sign-in works and nothing is sent to the browser", {
+  browser <- browser_recorder()
+  run_auth(notify_browser_fn = browser$fn, {
+    sign_in_as(session, "ann", "secret")
+    session$setInputs(session_token = "anything")
+
+    expect_equal(auth$user_login_info()$user_name, "ann")
+    expect_null(auth$session_token())
+    expect_length(browser$told(), 0)
+  })
 })

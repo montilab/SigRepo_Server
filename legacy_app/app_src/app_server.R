@@ -23,7 +23,7 @@ server <- function(input, output, session) {
 
   # Sign in, sign out, register, reset a password, edit the profile. The
   # per-user connection handler it returns is what every tab queries with.
-  auth <- auth_server(input, output, session, conn_handler = conn_handler)
+  auth <- auth_server(input, output, session, conn_handler = conn_handler, session_store = session_store)
   user_conn_handler_rv <- auth$user_conn_handler
 
   # Bumped by the tabs after an upload or a delete to refetch the frames.
@@ -99,5 +99,14 @@ server <- function(input, output, session) {
   )
 
   reference_module_server("references", user_conn_handler = user_conn_handler_rv)
+
+  # The signature page, for an address that names one (?signature=<id>). The
+  # stylesheet shows it in place of the tabs, whose outputs then stay
+  # suspended, so a signature opened in its own browser tab loads only itself.
+  signature_view_server(
+    "signature_view",
+    signature_id = signature_id_from_query(shiny::isolate(session$clientData$url_search)),
+    user_conn_handler = user_conn_handler_rv
+  )
   feedbackServer("feedback")
 }

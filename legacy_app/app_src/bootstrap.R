@@ -80,6 +80,10 @@ sys.source(file.path(server_root, "api", "lib", "msigdb_cache.R"), envir = boots
 # behave the same.
 sys.source(file.path(server_root, "api", "lib", "user.R"), envir = bootstrap_env)
 
+# feature_id to gene symbol, from the assay's reference table
+# (api/lib/symbols.R); the signature page names its features with it.
+sys.source(file.path(server_root, "api", "lib", "symbols.R"), envir = bootstrap_env)
+
 # Helpers first, then the modals the modules open, then the modules.
 source_app_file("utils", "utils.R")
 source_app_file("utils", "signature_utils.R")
@@ -87,6 +91,7 @@ source_app_file("utils", "home_utils.R")
 source_app_file("utils", "compare_utils.R")
 source_app_file("utils", "annotate_utils.R")
 source_app_file("utils", "auth_utils.R")
+source_app_file("utils", "session_store.R")
 
 source_app_file("modals", "manage_users_modal.R")
 source_app_file("modals", "delete_modal.R")
@@ -95,6 +100,7 @@ source_app_file("modals", "upload_modal.R")
 source_app_file("modules", "auth_module.R")
 source_app_file("modules", "home_module.R")
 source_app_file("modules", "signature_module.R")
+source_app_file("modules", "signature_view_module.R")
 source_app_file("modules", "collection_module.R")
 source_app_file("modules", "annotate_module.R")
 source_app_file("modules", "compare_module.R")
@@ -111,6 +117,11 @@ conn_handler <- SigRepo::newConnHandler(
   password = base::Sys.getenv("DB_PASSWORD"),
   api_host = base::Sys.getenv("API_HOST")
 )
+
+# Who is signed in, by the token each browser keeps. One store for the
+# process, shared by every session, so a second tab or a reload stays signed
+# in (utils/session_store.R).
+session_store <- new_session_store()
 
 # Without API_HOST the per-user handlers fall back to the SigRepo client's own
 # default address, so every API call from this app would leave this

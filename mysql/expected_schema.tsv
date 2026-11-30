@@ -9,6 +9,19 @@ column	collection_access	access_collection_hashkey	varchar(32)	NO	NULL
 column	collection_access	access_type	set('owner','editor','viewer')	NO	NULL	
 column	collection_access	collection_id	int unsigned	NO	NULL	
 column	collection_access	user_name	varchar(255)	NO	NULL	
+column	gene_orthologs	ensembl_gene_id	varchar(255)	YES	NULL	
+column	gene_orthologs	entrez_id	int unsigned	YES	NULL	
+column	gene_orthologs	gene_symbol	varchar(255)	NO	NULL	
+column	gene_orthologs	human_ensembl_gene_id	varchar(255)	YES	NULL	
+column	gene_orthologs	human_entrez_id	int unsigned	YES	NULL	
+column	gene_orthologs	human_symbol	varchar(255)	NO	NULL	
+column	gene_orthologs	is_current	tinyint(1)	YES	1	
+column	gene_orthologs	organism_id	int unsigned	NO	NULL	
+column	gene_orthologs	ortholog_hashkey	varchar(32)	NO	NULL	
+column	gene_orthologs	ortholog_id	int unsigned	NO	NULL	auto_increment
+column	gene_orthologs	support	varchar(255)	YES	NULL	
+column	gene_orthologs	support_n	tinyint unsigned	YES	NULL	
+column	gene_orthologs	version	varchar(32)	NO	NULL	
 column	geneset_entries	description	text	YES	NULL	
 column	geneset_entries	geneset_entry_hashkey	varchar(32)	NO	NULL	
 column	geneset_entries	geneset_entry_id	int unsigned	NO	NULL	auto_increment
@@ -149,6 +162,7 @@ column	users	user_role	set('admin','editor','viewer')	NO	NULL
 fk	collection	user_name	users	user_name
 fk	collection_access	collection_id	collection	collection_id
 fk	collection_access	user_name	users	user_name
+fk	gene_orthologs	organism_id	organisms	organism_id
 fk	geneset_entries	geneset_resource_id	geneset_resources	geneset_resource_id
 fk	genetic_variants_features	organism_id	organisms	organism_id
 fk	metabolite_xref	metabolite_id	metabolite_reference	metabolite_id
@@ -171,6 +185,14 @@ index	collection	user_name	1	user_name
 index	collection_access	PRIMARY	0	collection_id,user_name
 index	collection_access	collection_id	0	collection_id,user_name
 index	collection_access	user_name	1	user_name
+index	gene_orthologs	PRIMARY	0	ortholog_id
+index	gene_orthologs	go_ensembl	1	ensembl_gene_id
+index	gene_orthologs	go_entrez	1	entrez_id
+index	gene_orthologs	go_human_ensembl	1	human_ensembl_gene_id
+index	gene_orthologs	go_human_entrez	1	human_entrez_id
+index	gene_orthologs	go_human_symbol	1	human_symbol
+index	gene_orthologs	go_organism_symbol	1	organism_id,gene_symbol
+index	gene_orthologs	uq_ortholog_hash	0	ortholog_hashkey
 index	geneset_entries	PRIMARY	0	geneset_entry_id
 index	geneset_entries	geneset_entry_hashkey	0	geneset_entry_hashkey
 index	geneset_entries	geneset_resource_id	0	geneset_resource_id,geneset_name
