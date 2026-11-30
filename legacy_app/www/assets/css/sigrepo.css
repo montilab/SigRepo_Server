@@ -323,6 +323,130 @@ code {
   font-size: 12px;
   font-weight: 600;
 }
+/* ---------- Collapsing steps (Annotate, Compare) ----------
+   One column of numbered steps; only the card carrying .is-open shows its
+   body. The header is a single link: number, title, summary line, Edit. */
+.sr-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 920px;
+  min-width: 0;
+}
+.sr-step-card {
+  padding: 0;
+}
+.sr-step-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  color: var(--text);
+  text-decoration: none;
+  border-radius: var(--r-lg);
+}
+.sr-step-head:hover,
+.sr-step-head:focus {
+  background: var(--surface-hover);
+  color: var(--text);
+  text-decoration: none;
+}
+.sr-step-num {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent-subtle);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
+}
+.sr-step-card.is-open .sr-step-num {
+  background: var(--accent);
+  color: var(--surface);
+}
+.sr-step-title {
+  flex: none;
+  font-size: 15px;
+  font-weight: 600;
+}
+.sr-step-head .shiny-html-output {
+  flex: 1;
+  min-width: 0;
+}
+.sr-step-summary {
+  display: block;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sr-step-summary.is-warn {
+  color: var(--warn);
+}
+.sr-step-edit {
+  flex: none;
+  color: var(--accent);
+  font-size: 13px;
+}
+.sr-step-card.is-open .sr-step-edit,
+.sr-step-card.is-open .sr-step-summary {
+  visibility: hidden;
+}
+.sr-step-body {
+  display: none;
+  padding: 4px 18px 18px;
+}
+.sr-step-card.is-open .sr-step-body {
+  display: block;
+}
+.sr-step-foot {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+.sr-more,
+.sr-about {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.sr-more > summary,
+.sr-about > summary {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.sr-about p,
+.sr-about .help-block {
+  color: var(--text-secondary);
+}
+/* The run bar under the steps: what is missing on the left, the buttons right. */
+.sr-runbar {
+  max-width: 920px;
+  padding: 12px 18px;
+}
+.sr-runbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.sr-runbar .sr-readiness ul {
+  margin: 0;
+}
+.sr-problem a {
+  color: var(--danger);
+  text-decoration: underline;
+}
+/* Compare's two lists are tabs; with one list the tab strip is not shown. */
+.sr-single-list > .tabbable > .nav {
+  display: none;
+}
+.sr-single-list > .tabbable > .tab-content {
+  padding-top: 0;
+}
 .sr-section + .sr-section {
   margin-top: 18px;
   padding-top: 16px;
