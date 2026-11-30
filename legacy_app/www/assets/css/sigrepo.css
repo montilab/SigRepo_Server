@@ -337,13 +337,17 @@ code {
   padding: 0;
 }
 .sr-step-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+  display: block;
   padding: 12px 18px;
   color: var(--text);
   text-decoration: none;
   border-radius: var(--r-lg);
+}
+/* Shiny wraps a link's label in .action-label; that wrapper is the row. */
+.sr-step-head .action-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 .sr-step-head:hover,
 .sr-step-head:focus {
@@ -414,12 +418,18 @@ code {
 }
 .sr-more > summary,
 .sr-about > summary {
+  display: list-item;
   color: var(--text-secondary);
   font-weight: 600;
 }
 .sr-about p,
 .sr-about .help-block {
   color: var(--text-secondary);
+}
+/* A picker has no filter row, so the header sits directly on the rows. */
+#content-wrapper .sr-steps .dataTables_scroll table.dataTable {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
 }
 /* The run bar under the steps: what is missing on the left, the buttons right. */
 .sr-runbar {
