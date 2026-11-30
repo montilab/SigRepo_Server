@@ -8,7 +8,8 @@ load_signature_app <- function() {
     suppressWarnings(suppressPackageStartupMessages(library(pkg, character.only = TRUE)))
   }
   for (file in c("utils/utils.R", "utils/signature_utils.R",
-                 "modals/manage_users_modal.R", "modules/signature_module.R")) {
+                 "modals/manage_users_modal.R", "modules/signature_module.R",
+                 "modules/signature_view_module.R")) {
     source(testthat::test_path("../../legacy_app", file), local = globalenv())
   }
 }

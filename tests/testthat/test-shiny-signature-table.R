@@ -146,3 +146,29 @@ test_that("clearing the selection clears the active signature", {
     expect_null(session$returned$selected_signature())
   })
 })
+
+test_that("View is a link that opens the active signature on its own page", {
+  # The page opens in a new browser tab, which is a new Shiny session; the
+  # sign-in token is what keeps that tab signed in (issue #169).
+  run_signature_module({
+    session$setInputs(signature_tbl_rows_selected = 1, signature_tbl_row_last_clicked = 1)
+
+    actions <- as.character(output$signature_actions$html)
+    view <- regmatches(actions, regexpr("<a [^>]*>View</a>", actions))
+    expect_length(view, 1)
+    expect_match(view, 'href="?signature=275"', fixed = TRUE)
+    expect_match(view, 'target="_blank"', fixed = TRUE)
+    expect_match(view, 'rel="noopener"', fixed = TRUE)
+    expect_no_match(actions, "view_btn", fixed = TRUE)
+  })
+})
+
+test_that("the detail card summarises the active signature and points at View", {
+  run_signature_module({
+    session$setInputs(signature_tbl_rows_selected = 2, signature_tbl_row_last_clicked = 2)
+
+    panel <- as.character(output$signature_detail_panel$html)
+    expect_match(panel, "beta", fixed = TRUE)
+    expect_match(panel, "View opens", fixed = TRUE)
+  })
+})
