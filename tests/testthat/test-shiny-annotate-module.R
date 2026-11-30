@@ -312,3 +312,118 @@ test_that("a Results row picks its query and geneset for the Enrichment tab, eve
     expect_match(output$enrichment_controls$html, table$label[row], fixed = TRUE)
   })
 })
+
+# ---- collapsing steps ----------------------------------------------------------
+
+test_that("the tab is three step cards and a run bar, with every input still on the page", {
+  html <- as.character(htmltools::renderTags(annotate_module_ui("a"))$html)
+  has_id <- function(id) grepl(sprintf('id="a-%s"', id), html, fixed = TRUE)
+  for (id in c("step1", "step2", "step3", "step3_reset", "results")) expect_true(has_id(id), info = id)
+  expect_false(has_id("step4"))
+  expect_false(has_id("step1_reset"))
+  expect_match(html, 'id="a-step1" class="card sr-step-card is-open"', fixed = TRUE)
+  expect_match(html, "sr-runbar", fixed = TRUE)
+  expect_false(grepl("sr-columns", html, fixed = TRUE))
+  inputs <- c(
+    "source", "signature_table", "clear_picks", "upload", "gene_text", "gene_file", "species", "geneset_source",
+    "collection", "subcollection", "custom_file", "custom_name", "custom_genes", "clean", "load_genesets", "test",
+    "split", "min_query_genes", "background_mode", "background_number", "background_genes", "background_table",
+    "preview", "run", "readiness", "preview_output"
+  )
+  for (id in inputs) expect_true(has_id(id), info = id)
+  expect_match(html, 'id="a-result_tabs"|data-tabsetid', perl = TRUE)
+})
+
+test_that("each step's summary line follows its inputs, and warns until the step is done", {
+  skip_without_hyper_client()
+  run_annotate_module(args = list(geneset_loader = fixture_loader), {
+    session$setInputs(source = "repository", test = "hypergeometric", background_mode = "default", species = "Homo sapiens")
+    expect_match(output$step1_summary$html, "No signatures picked")
+    expect_match(output$step1_summary$html, "is-warn")
+    expect_match(output$step2_summary$html, "Homo sapiens, genesets not loaded")
+    expect_match(output$step2_summary$html, "is-warn")
+    expect_match(output$step3_summary$html, "Hypergeometric, split by group, background auto")
+
+    session$setInputs(signature_table_rows_selected = 1)
+    expect_match(output$step1_summary$html, "1 picked: ")
+    expect_false(grepl("is-warn", output$step1_summary$html))
+
+    session$setInputs(geneset_source = "msigdb", collection = "H", subcollection = "", load_genesets = 1)
+    expect_match(output$step2_summary$html, "Homo sapiens, H, 24 genesets")
+    expect_false(grepl("is-warn", output$step2_summary$html))
+
+    session$setInputs(test = "fgsea", background_mode = "difexp")
+    expect_match(output$step3_summary$html, "GSEA \\(fgsea\\), background difexp")
+  })
+})
+
+test_that("every readiness problem names the step that fixes it, and its link opens that step", {
+  skip_without_hyper_client()
+  run_annotate_module(args = list(geneset_loader = fixture_loader), {
+    session$setInputs(source = "repository", test = "hypergeometric", background_mode = "default")
+    r <- readiness()
+    expect_length(r$problem_steps, length(r$problems))
+    expect_identical(r$problem_steps[grepl("Pick at least one signature", r$problems)], 1L)
+    expect_identical(r$problem_steps[grepl("Load genesets", r$problems)], 2L)
+    expect_match(output$readiness$html, "goto_step&#39;, 2,", fixed = TRUE)
+
+    session$setInputs(background_mode = "number", background_number = -5)
+    r <- readiness()
+    expect_true(3L %in% r$problem_steps)
+    expect_length(r$problem_steps, length(r$problems))
+
+    expect_identical(steps$open(), 1L)
+    session$setInputs(goto_step = 2)
+    expect_identical(steps$open(), 2L)
+    session$setInputs(goto_step = 3)
+    expect_identical(steps$open(), 3L)
+  })
+})
+
+test_that("a run closes the steps, and works from closed steps", {
+  skip_without_hyper_client()
+  run <- recording_runner(annotate_fixture_results()$hypergeometric)
+  run_annotate_module(args = list(geneset_loader = fixture_loader, runner = run$runner), {
+    session$setInputs(source = "repository", test = "hypergeometric", background_mode = "default")
+    session$setInputs(signature_table_rows_selected = 1, load_genesets = 1)
+    session$setInputs(step1_continue = 1)
+    expect_identical(steps$open(), 2L)
+    session$setInputs(step2_continue = 1, step3_continue = 1)
+    expect_null(steps$open())
+    session$setInputs(step2_open = 1)
+    session$setInputs(run = 1)
+    expect_null(steps$open())
+    expect_length(.(run$calls)(), 1)
+  })
+})
+
+test_that("min query genes typed in the tab reaches runHypeR(), and an empty box means the default", {
+  skip_without_hyper_client()
+  run <- recording_runner(annotate_fixture_results()$hypergeometric)
+  run_annotate_module(args = list(geneset_loader = fixture_loader, runner = run$runner), {
+    session$setInputs(source = "repository", test = "hypergeometric", background_mode = "default")
+    session$setInputs(signature_table_rows_selected = 1, load_genesets = 1)
+    session$setInputs(run = 1)
+    expect_equal(.(run$calls)()[[1]]$min_query_genes, 4)
+
+    session$setInputs(min_query_genes = 7)
+    expect_match(output$step3_summary$html, "min query genes 7")
+    expect_match(output$run_messages$html, "settings have changed since this run")
+    session$setInputs(run = 2)
+    expect_equal(.(run$calls)()[[2]]$min_query_genes, 7)
+
+    session$setInputs(min_query_genes = NA)
+    expect_equal(settings()$min_query_genes, 4)
+  })
+})
+
+test_that("a picker table has no filter row and no export buttons; other tables keep them", {
+  df <- data.frame(signature_id = 1:2, signature_name = c("a", "b"))
+  picker <- DatatableFX(df, hidden_columns = integer(), picker = TRUE)
+  expect_identical(picker$x$filter, "none")
+  expect_false(grepl("B", picker$x$options$dom, fixed = TRUE))
+  expect_null(picker$x$options$buttons)
+  full <- DatatableFX(df, hidden_columns = integer())
+  expect_identical(full$x$filter, "top")
+  expect_true(grepl("B", full$x$options$dom, fixed = TRUE))
+})

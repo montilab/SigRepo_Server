@@ -196,7 +196,8 @@ DatatableFX <- function(df,
                         escape = TRUE,
                         column_labels = NULL,
                         numeric_sort_columns = integer(0),
-                        vocabulary_filters = NULL) {
+                        vocabulary_filters = NULL,
+                        picker = FALSE) {
 
   # Check if df is valid
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0) {
@@ -240,6 +241,32 @@ DatatableFX <- function(df,
   if (length(vocabulary_filters) > 0) {
     dropdown_options <- list(vocabularyFilters = vocabulary_filters)
     dropdown_callback <- list(callback = vocabulary_filter_js())
+  }
+
+  # A picker is a table rows are chosen from inside a form (Annotate, Compare):
+  # it keeps the search box and paging, and drops the per column filter row and
+  # the export and column buttons, which belong to tables that are read.
+  if (base::isTRUE(picker)) {
+    return(do.call(DT::datatable, c(dropdown_callback, list(
+      data = df,
+      filter = "none",
+      colnames = column_labels,
+      options = c(dropdown_options, list(
+        pageLength = 50,
+        lengthMenu = c(10, 25, 50, 100, 500, -1),
+        scrollY = scrollY,
+        scrollX = TRUE,
+        paging = TRUE,
+        ordering = TRUE,
+        order = list(),
+        dom = "frtip",
+        columnDefs = column_defs
+      )),
+      class = "compact stripe hover nowrap",
+      selection = row_selection,
+      rownames = rownames,
+      escape = escape
+    ))))
   }
 
   # Render the datatable
