@@ -204,6 +204,26 @@ code {
   padding: calc(var(--nav-height) + 16px) 26px 28px;
   background: var(--bg);
 }
+/* The signature page has no navbar above it. */
+.sr-page-standalone {
+  padding-top: 26px;
+}
+/* One signature on its own page (?signature=<id>). app.js marks the document
+   sr-popout for such an address; the tabs then stay hidden, which also keeps
+   their outputs suspended. */
+#signature-page {
+  display: none;
+}
+.sr-popout #main-app {
+  display: none;
+}
+.sr-popout #signature-page {
+  display: block;
+}
+/* While the server checks the browser's sign-in token (app.js). */
+.sr-restoring #login-wrapper {
+  display: none;
+}
 .sr-page-inner {
   display: flex;
   flex-direction: column;
@@ -241,6 +261,263 @@ code {
   gap: 8px;
   flex-shrink: 0;
   align-items: center;
+}
+
+/* ---------- The signature page ----------
+   One signature on its own page (modules/signature_view_module.R): an
+   overview card of hashkey, description, chips and the feature split, then
+   metadata sections beside the features table. */
+.sr-segmented > .tabbable > .nav-pills {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: 14px;
+  padding: 3px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.sr-segmented > .tabbable > .nav-pills > li {
+  float: none;
+  margin: 0;
+}
+.sr-segmented > .tabbable > .nav-pills > li > a {
+  padding: 5px 14px;
+  border-radius: var(--r-sm);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 550;
+}
+.sr-segmented > .tabbable > .nav-pills > li > a:hover,
+.sr-segmented > .tabbable > .nav-pills > li > a:focus {
+  background: transparent;
+  color: var(--text);
+}
+.sr-segmented > .tabbable > .nav-pills > li.active > a,
+.sr-segmented > .tabbable > .nav-pills > li.active > a:hover,
+.sr-segmented > .tabbable > .nav-pills > li.active > a:focus {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-xs);
+}
+.sig-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.sig-hashline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.sig-hashline:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.sig-lead {
+  max-width: 90ch;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+.sig-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sig-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 13px;
+}
+.sig-chip-label {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.sig-chip-value {
+  color: var(--text);
+  font-weight: 600;
+}
+.sig-splitcard {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 20px;
+  align-items: center;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.sig-splitcard-plain {
+  grid-template-columns: auto;
+  justify-content: start;
+}
+.sig-stat-big {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 20px;
+  border-right: 1px solid var(--border);
+}
+.sig-splitcard-plain .sig-stat-big {
+  padding-right: 0;
+  border-right: none;
+}
+.sig-stat-value {
+  color: var(--text);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.sig-stat-label {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.sig-split {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.sig-split-legend {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.sig-split-up {
+  color: var(--ok);
+}
+.sig-split-down {
+  color: var(--danger);
+}
+.sig-split-bar {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+}
+.sig-split-bar-up {
+  background: var(--ok);
+}
+.sig-split-bar-down {
+  background: var(--danger);
+}
+.sig-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr);
+  gap: 14px;
+  align-items: start;
+}
+.sig-grid-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sig-section {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.sig-section-table .datatables {
+  padding: 10px 12px 12px;
+}
+.sig-section-title {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.sig-list {
+  margin: 0;
+}
+.sig-list > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.sig-list > div:last-child {
+  border-bottom: none;
+}
+.sig-list dt {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.sig-list dd {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.sr-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+.sr-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-subtle);
+  color: var(--accent-hover);
+  font-size: 12px;
+  font-weight: 600;
+}
+.sr-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.sr-badge-ok {
+  background: var(--ok-subtle);
+  color: var(--ok);
+}
+.sr-badge-neutral {
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+}
+@media (max-width: 900px) {
+  .sig-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Two columns of cards: the wide one first (Compare, Annotate) or the narrow
