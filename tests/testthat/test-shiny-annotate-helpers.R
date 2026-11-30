@@ -525,3 +525,8 @@ test_that("the test step names the test, the split, the background and a changed
                "Hypergeometric, split by group, background population size, min query genes 7")
   expect_false(annotate_test_summary("hypergeometric")$warn)
 })
+
+test_that("an unknown test or background mode is printed as given", {
+  expect_equal(annotate_test_summary("newtest", background_mode = "other")$text, "newtest, background other")
+  expect_equal(annotate_test_summary("kstest", background_mode = NULL)$text, "KS test, background auto")
+})

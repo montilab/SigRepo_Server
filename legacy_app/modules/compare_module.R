@@ -572,7 +572,8 @@ compare_module_server <- function(id, signature_db, user_conn_handler) {
         settings(), two,
         lapply(lists, function(k) {
           r <- requests[[k]]()
-          list(r$signature_ids, names(r$omic_signatures), tryCatch(read_pairing(k), error = function(e) "invalid"))
+          # The upload's temp path too: a replaced file can keep its list names.
+          list(r$signature_ids, names(r$omic_signatures), input[[paste0("list", k, "_upload")]]$datapath, tryCatch(read_pairing(k), error = function(e) "invalid"))
         })
       ), algo = "md5")
     }
@@ -585,7 +586,6 @@ compare_module_server <- function(id, signature_db, user_conn_handler) {
 
     observeEvent(input$run, {
       two <- isTRUE(input$two_lists)
-      steps$set(NULL)
 
       prepared <- tryCatch({
         build_list <- function(k) {
@@ -606,6 +606,7 @@ compare_module_server <- function(id, signature_db, user_conn_handler) {
         run_state(list(args = NULL, result = NULL, warnings = character(), error = prepared$error))
         return()
       }
+      steps$set(NULL)
 
       outcome <- withProgress(message = "Comparing signatures", detail = "Fetching and comparing; this can take a while for GSEA.", value = 0.2, {
         compare_run(prepared$args)
@@ -623,7 +624,10 @@ compare_module_server <- function(id, signature_db, user_conn_handler) {
 
     # A finished run brings its results into view.
     observeEvent(run_state(), {
-      shinyjs::runjs(sprintf("document.getElementById('%s').scrollIntoView({behavior: 'smooth', block: 'start'});", ns("results")))
+      # After the flush, so the results are on the page to scroll to.
+      session$onFlushed(function() {
+        shinyjs::runjs(sprintf("document.getElementById('%s').scrollIntoView({behavior: 'smooth', block: 'start'});", ns("results")))
+      }, once = TRUE)
     }, ignoreInit = TRUE)
 
     result <- reactive({

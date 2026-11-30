@@ -734,33 +734,47 @@ annotate_module_server <- function(id, signature_db, user_conn_handler,
       }
     })
 
+    # The first readiness problem a step owns, so a closed step shows what
+    # blocks the run. "Load genesets" is left to Step 2's own wording.
+    step_problem <- function(k) {
+      r <- readiness()
+      p <- setdiff(r$problems[r$problem_steps == k], "Load genesets in Step 2.")
+      if (length(p) > 0) p[1]
+    }
+
     output$step1_summary <- renderUI({
       source <- input$source %||% "repository"
-      summary <- if (identical(source, "repository")) {
-        annotate_signatures_summary(source, picked_rows()$signature_name, problem = pick_message())
+      names <- if (identical(source, "repository")) {
+        picked_rows()$signature_name
       } else if (identical(source, "upload")) {
-        u <- uploads()
-        annotate_signatures_summary(source, names(u$signatures), problem = u$error)
+        names(uploads()$signatures)
       } else {
-        g <- gene_lists()
-        annotate_signatures_summary(source, names(g$lists), problem = g$error)
+        names(gene_lists()$lists)
       }
-      sr_step_summary_ui(summary)
+      error <- switch(source, upload = uploads()$error, genes = gene_lists()$error, NULL)
+      # With nothing chosen the summary says so itself.
+      problem <- error %||% if (length(names) > 0) step_problem(1)
+      sr_step_summary_ui(annotate_signatures_summary(source, names, problem = problem))
     })
 
     output$step2_summary <- renderUI({
       state <- genesets_state()
       sr_step_summary_ui(annotate_genesets_summary(
-        input$species, if (!is.null(state$genesets)) state$description, error = state$error
+        input$species, if (!is.null(state$genesets)) state$description, error = state$error %||% step_problem(2)
       ))
     })
 
     output$step3_summary <- renderUI({
       s <- settings()
-      sr_step_summary_ui(annotate_test_summary(
-        s$test, split = s$split, source = input$source %||% "repository",
-        background_mode = input$background_mode %||% "default", min_query_genes = s$min_query_genes
-      ))
+      problem <- step_problem(3)
+      sr_step_summary_ui(if (!is.null(problem)) {
+        list(text = problem, warn = TRUE)
+      } else {
+        annotate_test_summary(
+          s$test, split = s$split, source = input$source %||% "repository",
+          background_mode = input$background_mode %||% "default", min_query_genes = s$min_query_genes
+        )
+      })
     })
 
     observeEvent(input$step3_reset, {
@@ -861,7 +875,10 @@ annotate_module_server <- function(id, signature_db, user_conn_handler,
 
     # A finished run brings its results into view.
     observeEvent(run_state(), {
-      shinyjs::runjs(sprintf("document.getElementById('%s').scrollIntoView({behavior: 'smooth', block: 'start'});", ns("results")))
+      # After the flush, so the results are on the page to scroll to.
+      session$onFlushed(function() {
+        shinyjs::runjs(sprintf("document.getElementById('%s').scrollIntoView({behavior: 'smooth', block: 'start'});", ns("results")))
+      }, once = TRUE)
     }, ignoreInit = TRUE)
 
     result <- reactive({

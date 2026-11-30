@@ -554,3 +554,12 @@ test_that("the comparison step names the method and cutoffs, then how many optio
   expect_equal(compare_comparison_summary(utils::modifyList(COMPARE_DEFAULTS, list(min_features = 10)), n_pairing = 2)$text,
                "Overlap, score 0, adj. p 0.05, 2 options changed")
 })
+
+test_that("a cleared cutoff or an unknown method is said, not an error", {
+  cleared <- compare_comparison_summary(utils::modifyList(COMPARE_DEFAULTS, list(score_cutoff = NA_real_)))
+  expect_equal(cleared, list(text = "Overlap, score missing, adj. p 0.05", warn = TRUE))
+  expect_equal(compare_comparison_summary(utils::modifyList(COMPARE_DEFAULTS, list(method = "new")))$text, "new, score 0, adj. p 0.05")
+  no_method <- COMPARE_DEFAULTS
+  no_method$method <- NULL
+  expect_equal(compare_comparison_summary(no_method)$text, "Overlap, score 0, adj. p 0.05")
+})

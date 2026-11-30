@@ -962,10 +962,12 @@ annotate_genesets_summary <- function(organism, description = NULL, error = NULL
 annotate_test_summary <- function(test, split = TRUE, source = "repository", background_mode = "default",
                                   min_query_genes = ANNOTATE_DEFAULTS$min_query_genes) {
   hypergeometric <- base::identical(test, "hypergeometric")
+  label <- function(labels, key) if (base::isTRUE(key %in% base::names(labels))) labels[[key]] else key
+  background_mode <- background_mode %||% "default"
   parts <- c(
-    ANNOTATE_TEST_LABELS[[test]] %||% test,
+    label(ANNOTATE_TEST_LABELS, test),
     if (hypergeometric && !base::identical(source, "genes") && base::isTRUE(split)) "split by group",
-    base::paste("background", ANNOTATE_BACKGROUND_LABELS[[background_mode %||% "default"]] %||% background_mode),
+    base::paste("background", label(ANNOTATE_BACKGROUND_LABELS, background_mode)),
     if (hypergeometric && !base::isTRUE(base::all.equal(base::as.numeric(min_query_genes), ANNOTATE_DEFAULTS$min_query_genes))) {
       base::sprintf("min query genes %s", base::format(min_query_genes))
     }

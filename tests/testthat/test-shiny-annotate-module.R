@@ -446,3 +446,32 @@ test_that("Reset to defaults asks the browser to restore the hidden test setting
   expect_equal(sent$background_number, 23467)
   expect_equal(sent$background_genes, "")
 })
+
+test_that("a closed step shows the problem that blocks the run, and the pick cap is not one", {
+  skip_without_hyper_client()
+  many <- data.frame(
+    signature_id = 1:12, signature_name = sprintf("sig%02d", 1:12), organism = "Homo sapiens",
+    type = "bi-directional", assay_type = "transcriptomics", phenotype = "p", has_difexp = 1L,
+    user_name = "devadmin", stringsAsFactors = FALSE
+  )
+  run_annotate_module(args = list(signature_db = reactive(many), geneset_loader = fixture_loader), {
+    session$setInputs(source = "repository", test = "hypergeometric", background_mode = "default", species = "Homo sapiens")
+    session$setInputs(signature_table_rows_selected = 1:12, load_genesets = 1)
+    expect_match(output$step1_summary$html, "10 picked: ")
+    expect_false(grepl("is-warn", output$step1_summary$html))
+
+    session$setInputs(species = "Mus musculus", load_genesets = 2)
+    expect_match(output$step2_summary$html, "is-warn")
+    expect_match(output$step2_summary$html, "Mus musculus, ")
+    session$setInputs(species = "Homo sapiens", load_genesets = 3)
+    expect_false(grepl("is-warn", output$step2_summary$html))
+
+    session$setInputs(background_mode = "number", background_number = -5)
+    expect_match(output$step3_summary$html, "is-warn")
+    session$setInputs(background_number = 20000)
+    expect_false(grepl("is-warn", output$step3_summary$html))
+
+    session$setInputs(source = "genes", test = "fgsea", gene_text = "# plain\nTP53\nMYC")
+    expect_match(output$step1_summary$html, "is-warn")
+  })
+})

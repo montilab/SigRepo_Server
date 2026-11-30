@@ -607,15 +607,20 @@ compare_signatures_summary <- function(n1, n2 = 0L, two_lists = FALSE, problem =
 }
 
 compare_comparison_summary <- function(settings, n_pairing = 0L) {
-  method <- base::names(COMPARE_METHOD_LABELS)[base::match(settings$method, COMPARE_METHOD_LABELS)]
+  method <- settings$method %||% COMPARE_DEFAULTS$method
+  label <- base::names(COMPARE_METHOD_LABELS)[base::match(method, COMPARE_METHOD_LABELS)]
   changed <- compare_changed_options(settings, n_pairing)
+  cutoff <- function(value) if (base::length(value) != 1 || base::is.na(value)) "missing" else base::format(value)
+  score <- cutoff(settings$score_cutoff)
+  adj_p <- cutoff(settings$adj_p_cutoff)
   parts <- c(
-    if (base::is.na(method)) settings$method else method,
-    base::sprintf("score %s", base::format(settings$score_cutoff)),
-    base::sprintf("adj. p %s", base::format(settings$adj_p_cutoff)),
+    if (base::is.na(label)) method else label,
+    base::sprintf("score %s", score),
+    base::sprintf("adj. p %s", adj_p),
     if (changed > 0) base::sprintf("%d option%s changed", changed, if (changed == 1) "" else "s")
   )
-  base::list(text = base::paste(parts, collapse = ", "), warn = FALSE)
+  # A cleared cutoff stops the run, so the closed step says so.
+  base::list(text = base::paste(parts, collapse = ", "), warn = "missing" %in% c(score, adj_p))
 }
 
 # Short method names for the summary line (the dropdown's own labels are longer).
