@@ -520,3 +520,37 @@ test_that("the equivalent R call really runs when pasted", {
   eval(parse(text = sub("(?s)^.*\n(?=res <- SigRepo::)", "", code, perl = TRUE)), envir = env)
   expect_equal(env$res$comparisons, do.call(SigRepo::compareSignatures, args)$comparisons)
 })
+
+# ---- step summary lines ------------------------------------------------------
+
+test_that("hidden settings off their default are counted, GSEA's only for GSEA", {
+  expect_equal(compare_changed_options(COMPARE_DEFAULTS), 0)
+  expect_equal(compare_changed_options(utils::modifyList(COMPARE_DEFAULTS, list(score_cutoff = 2, method = "ks_rank"))), 0)
+  expect_equal(compare_changed_options(utils::modifyList(COMPARE_DEFAULTS, list(maxSize = 20))), 0)
+  expect_equal(compare_changed_options(utils::modifyList(COMPARE_DEFAULTS, list(method = "gsea", maxSize = 20))), 1)
+  expect_equal(compare_changed_options(utils::modifyList(COMPARE_DEFAULTS, list(min_features = 10L, adjust = TRUE))), 2)
+  expect_equal(compare_changed_options(utils::modifyList(COMPARE_DEFAULTS, list(min_features = 5L))), 0)
+  expect_equal(compare_changed_options(utils::modifyList(COMPARE_DEFAULTS, list(min_features = NA_real_))), 1)
+  with_background <- COMPARE_DEFAULTS
+  with_background$background <- c("TP53", "MYC")
+  expect_equal(compare_changed_options(with_background), 1)
+  expect_equal(compare_changed_options(COMPARE_DEFAULTS, n_pairing = 3L), 1)
+})
+
+test_that("the signatures step counts the lists and warns with the readiness wording", {
+  expect_equal(compare_signatures_summary(3), list(text = "3 signatures, compared with each other", warn = FALSE))
+  expect_equal(compare_signatures_summary(3, 2, two_lists = TRUE)$text, "3 in List 1 against 2 in List 2")
+  expect_equal(compare_signatures_summary(1), list(text = "Add at least two signatures to List 1, or switch on List 2.", warn = TRUE))
+  expect_equal(compare_signatures_summary(2, 0, two_lists = TRUE), list(text = "Add at least one signature to each list.", warn = TRUE))
+  expect_equal(compare_signatures_summary(3, problem = "bad.txt is not an rds file"), list(text = "bad.txt is not an rds file", warn = TRUE))
+})
+
+test_that("the comparison step names the method and cutoffs, then how many options changed", {
+  expect_equal(compare_comparison_summary(COMPARE_DEFAULTS)$text, "Overlap, score 0, adj. p 0.05")
+  expect_equal(compare_comparison_summary(utils::modifyList(COMPARE_DEFAULTS, list(method = "gsea", score_cutoff = 1.5)))$text,
+               "GSEA, score 1.5, adj. p 0.05")
+  expect_equal(compare_comparison_summary(utils::modifyList(COMPARE_DEFAULTS, list(min_features = 10)))$text,
+               "Overlap, score 0, adj. p 0.05, 1 option changed")
+  expect_equal(compare_comparison_summary(utils::modifyList(COMPARE_DEFAULTS, list(min_features = 10)), n_pairing = 2)$text,
+               "Overlap, score 0, adj. p 0.05, 2 options changed")
+})

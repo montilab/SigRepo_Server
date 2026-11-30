@@ -487,3 +487,41 @@ test_that("integer inputs from the browser compare equal to the defaults", {
   expect_match(code, "fgsea_args = list(minSize = 15)", fixed = TRUE)
 })
 
+
+# ---- step summary lines ------------------------------------------------------
+
+test_that("the signatures step says what is picked, per source, and warns when empty", {
+  expect_equal(annotate_signatures_summary("repository", c("a", "b")), list(text = "2 picked: a, b", warn = FALSE))
+  expect_equal(annotate_signatures_summary("repository", letters[1:10])$text, "10 picked: a, b, c and 7 more")
+  expect_equal(annotate_signatures_summary("upload", c("x", "y", "z"))$text, "3 uploaded: x, y, z")
+  expect_equal(annotate_signatures_summary("genes", "up")$text, "1 gene list: up")
+  expect_equal(annotate_signatures_summary("genes", c("up", "down"))$text, "2 gene lists: up, down")
+  expect_equal(annotate_signatures_summary("repository"), list(text = "No signatures picked", warn = TRUE))
+  expect_equal(annotate_signatures_summary("upload")$text, "Nothing uploaded")
+  expect_equal(annotate_signatures_summary("genes")$text, "No gene lists")
+  expect_equal(annotate_signatures_summary("upload", "x", problem = "bad.rds is not an rds file"),
+               list(text = "bad.rds is not an rds file", warn = TRUE))
+})
+
+test_that("the genesets step names the organism and what is loaded, and warns until it is", {
+  loaded <- list(source = "msigdb", species = "Homo sapiens", collection = "H", subcollection = "", n = 50L)
+  expect_equal(annotate_genesets_summary("Homo sapiens", loaded), list(text = "Homo sapiens, H, 50 genesets", warn = FALSE))
+  loaded$collection <- "C2"; loaded$subcollection <- "CP:KEGG"; loaded$n <- 1186L
+  expect_equal(annotate_genesets_summary("Homo sapiens", loaded)$text, "Homo sapiens, C2/CP:KEGG, 1,186 genesets")
+  expect_equal(annotate_genesets_summary("Mus musculus", list(source = "custom", n = 12L))$text, "Mus musculus, custom, 12 genesets")
+  expect_equal(annotate_genesets_summary("Homo sapiens"), list(text = "Homo sapiens, genesets not loaded", warn = TRUE))
+  expect_equal(annotate_genesets_summary("Homo sapiens", error = "The file has no genesets."),
+               list(text = "Homo sapiens, The file has no genesets.", warn = TRUE))
+})
+
+test_that("the test step names the test, the split, the background and a changed minimum", {
+  expect_equal(annotate_test_summary("hypergeometric")$text, "Hypergeometric, split by group, background auto")
+  expect_equal(annotate_test_summary("hypergeometric", split = FALSE)$text, "Hypergeometric, background auto")
+  expect_equal(annotate_test_summary("hypergeometric", source = "genes")$text, "Hypergeometric, background auto")
+  expect_equal(annotate_test_summary("kstest", background_mode = "difexp")$text, "KS test, background difexp")
+  expect_equal(annotate_test_summary("fgsea", background_mode = "per_signature", min_query_genes = 9)$text,
+               "GSEA (fgsea), background per signature")
+  expect_equal(annotate_test_summary("hypergeometric", background_mode = "number", min_query_genes = 7L)$text,
+               "Hypergeometric, split by group, background population size, min query genes 7")
+  expect_false(annotate_test_summary("hypergeometric")$warn)
+})

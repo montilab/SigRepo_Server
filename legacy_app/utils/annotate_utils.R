@@ -906,3 +906,69 @@ annotate_number_or <- function(x, default, min = -Inf) {
   }
   base::max(min, x[1])
 }
+
+
+# ---- step summary lines ------------------------------------------------------
+#
+# What a collapsed step says about itself: list(text, warn). `warn` marks a
+# step that still blocks the run or holds an error.
+
+ANNOTATE_BACKGROUND_LABELS <- c(
+  default = "auto", number = "population size", difexp = "difexp",
+  genes = "gene universe", per_signature = "per signature"
+)
+
+# `names` are the picked, uploaded or typed items of the active source;
+# `problem` is an error or warning the step is showing inside.
+annotate_signatures_summary <- function(source, names = base::character(), problem = NULL) {
+  if (!base::is.null(problem) && base::nzchar(problem)) {
+    return(base::list(text = problem, warn = TRUE))
+  }
+  n <- base::length(names)
+  if (n == 0) {
+    text <- switch(source, repository = "No signatures picked", upload = "Nothing uploaded", "No gene lists")
+    return(base::list(text = text, warn = TRUE))
+  }
+  head <- switch(
+    source,
+    repository = base::sprintf("%d picked", n),
+    upload = base::sprintf("%d uploaded", n),
+    base::sprintf("%d gene list%s", n, if (n == 1) "" else "s")
+  )
+  base::list(text = base::sprintf("%s: %s", head, sr_name_list(names)), warn = FALSE)
+}
+
+# `description` is what the geneset loader returned (NULL until genesets load).
+annotate_genesets_summary <- function(organism, description = NULL, error = NULL) {
+  organism <- if (base::nzchar(organism %||% "")) organism else "No organism"
+  if (!base::is.null(error) && base::nzchar(error)) {
+    return(base::list(text = base::sprintf("%s, %s", organism, error), warn = TRUE))
+  }
+  if (base::is.null(description)) {
+    return(base::list(text = base::sprintf("%s, genesets not loaded", organism), warn = TRUE))
+  }
+  what <- if (base::identical(description$source, "custom")) {
+    "custom"
+  } else {
+    sub <- description$subcollection %||% ""
+    base::paste0(description$collection, if (base::nzchar(sub)) base::paste0("/", sub))
+  }
+  base::list(
+    text = base::sprintf("%s, %s, %s genesets", organism, what, base::format(description$n, big.mark = ",")),
+    warn = FALSE
+  )
+}
+
+annotate_test_summary <- function(test, split = TRUE, source = "repository", background_mode = "default",
+                                  min_query_genes = ANNOTATE_DEFAULTS$min_query_genes) {
+  hypergeometric <- base::identical(test, "hypergeometric")
+  parts <- c(
+    ANNOTATE_TEST_LABELS[[test]] %||% test,
+    if (hypergeometric && !base::identical(source, "genes") && base::isTRUE(split)) "split by group",
+    base::paste("background", ANNOTATE_BACKGROUND_LABELS[[background_mode %||% "default"]] %||% background_mode),
+    if (hypergeometric && !base::isTRUE(base::all.equal(base::as.numeric(min_query_genes), ANNOTATE_DEFAULTS$min_query_genes))) {
+      base::sprintf("min query genes %s", base::format(min_query_genes))
+    }
+  )
+  base::list(text = base::paste(parts, collapse = ", "), warn = FALSE)
+}
