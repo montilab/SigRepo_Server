@@ -427,3 +427,22 @@ test_that("a picker table has no filter row and no export buttons; other tables 
   expect_identical(full$x$filter, "top")
   expect_true(grepl("B", full$x$options$dom, fixed = TRUE))
 })
+
+test_that("Reset to defaults asks the browser to restore the hidden test settings", {
+  skip_without_hyper_client()
+  sent <- list()
+  record <- function(session, inputId, ..., value = NULL, selected = NULL) {
+    sent[[inputId]] <<- if (is.null(selected)) value else selected
+  }
+  testthat::local_mocked_bindings(
+    updateNumericInput = record, updateSelectInput = record, updateTextAreaInput = record, .package = "shiny"
+  )
+  run_annotate_module({
+    session$setInputs(test = "hypergeometric", min_query_genes = 9, background_mode = "number", background_number = 100)
+    session$setInputs(step3_reset = 1)
+  })
+  expect_equal(sent$min_query_genes, ANNOTATE_DEFAULTS$min_query_genes)
+  expect_equal(sent$background_mode, "default")
+  expect_equal(sent$background_number, 23467)
+  expect_equal(sent$background_genes, "")
+})
