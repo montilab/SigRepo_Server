@@ -683,6 +683,25 @@ test_that("a list field splits on commas and semicolons into trimmed pills", {
   expect_identical(split_pills(NA), character(0))
 })
 
+test_that("the others field reads back into its stored pairs", {
+  expect_identical(
+    split_others_pairs("geo_series: <GSE205721>;rummageo_term: <GSE205721-2-vs-1-human>;geo_platform: <GPL18573>"),
+    c(geo_series = "GSE205721", rummageo_term = "GSE205721-2-vs-1-human", geo_platform = "GPL18573")
+  )
+  expect_identical(split_others_pairs("animal_strain: <C57BL/6>"), c(animal_strain = "C57BL/6"))
+  # A colon or comma inside a value belongs to the value.
+  expect_identical(
+    split_others_pairs("source: <RummaGEO sample groups, scores recomputed>; note: <ratio 1:2>"),
+    c(source = "RummaGEO sample groups, scores recomputed", note = "ratio 1:2")
+  )
+  # An empty value is left out.
+  expect_identical(split_others_pairs("a: <1>;b: <>;c: <NA>"), c(a = "1"))
+  # Free text, or a string only partly in the pair form, is not pairs.
+  expect_null(split_others_pairs("collected at two sites"))
+  expect_null(split_others_pairs("strain: <C57BL/6>; see the methods"))
+  for (empty in list(NA, "", "NULL", NULL)) expect_null(split_others_pairs(empty))
+})
+
 test_that("the chips are the filled categorical facts, in a fixed order", {
   expect_identical(
     signature_chips(layout_sig),
@@ -706,6 +725,30 @@ test_that("metadata is grouped under headings, and empty fields and sections are
   expect_identical(labels[[4]], c("Owner", "Created", "Visibility"))
 
   expect_length(signature_metadata_sections(transform(layout_sig, adj_p_cutoff = NA_real_)), 3)
+})
+
+test_that("others is shown as a row per pair, or as it is when it is free text", {
+  titles <- function(sections) vapply(sections, function(section) section$title, character(1))
+  other <- function(sections) Filter(function(section) identical(section$title, "Other details"), sections)[[1]]$fields
+
+  paired <- signature_metadata_sections(transform(
+    layout_sig, others = "geo_series: <GSE205721>;rummageo_term: <GSE205721-2-vs-1-human>"
+  ))
+  expect_identical(titles(paired), c("Cutoffs and thresholds", "Differential expression", "Details", "Other details", "Provenance"))
+  expect_identical(
+    other(paired),
+    list(
+      list(label = "geo series", kind = "text", value = "GSE205721"),
+      list(label = "rummageo term", kind = "text", value = "GSE205721-2-vs-1-human")
+    )
+  )
+
+  free <- signature_metadata_sections(transform(layout_sig, others = "collected at two sites"))
+  expect_identical(other(free), list(list(label = "Others", kind = "text", value = "collected at two sites")))
+
+  # Nothing stored, or only empty values: no section at all.
+  expect_false("Other details" %in% titles(signature_metadata_sections(layout_sig)))
+  expect_false("Other details" %in% titles(signature_metadata_sections(transform(layout_sig, others = "a: <>"))))
 })
 
 test_that("each metadata field says how it is drawn and what it reads", {
