@@ -388,3 +388,278 @@ grant_summary <- function(results) {
     )
   )
 }
+
+#' The address of a signature's own page, relative to the app.
+#'
+#' Relative, so it holds wherever the app is served from.
+#'
+#' @param signature_id A signature id.
+#'
+#' @return A query string such as "?signature=35979".
+#' @export
+signature_view_url <- function(signature_id) {
+  paste0("?signature=", format(as.integer(signature_id), scientific = FALSE))
+}
+
+#' The signature id named by the page's query string, if any.
+#'
+#' The id goes into a database lookup, so only a positive whole number is
+#' accepted. An address that names a signature any other way reads as NA, not
+#' NULL: the visitor asked for a signature page and gets its not-found message.
+#'
+#' @param search The query string, session$clientData$url_search.
+#'
+#' @return An integer id; NA when the address names one that is not usable;
+#'   NULL when it names none.
+#' @export
+signature_id_from_query <- function(search) {
+  if (!is.character(search) || length(search) != 1 || is.na(search)) {
+    return(NULL)
+  }
+
+  value <- shiny::parseQueryString(search)[["signature"]]
+  if (is.null(value)) {
+    return(NULL)
+  }
+  if (!grepl("^[0-9]{1,9}$", value) || as.integer(value) < 1L) {
+    return(NA_integer_)
+  }
+
+  as.integer(value)
+}
+
+# ---- the signature page's layout (modules/signature_view_module.R) ----------
+
+#' Whether a metadata value holds something worth showing.
+#'
+#' NA, blanks and the strings "NA" and "NULL" the database has been known to
+#' hold all read as empty. "none", "unknown" and zero are answers, and stay.
+#'
+#' @param x A single value from a signature row.
+#'
+#' @return TRUE or FALSE.
+#' @export
+has_display_value <- function(x) {
+  if (is.null(x) || length(x) == 0 || is.na(x[1])) {
+    return(FALSE)
+  }
+  text <- trimws(as.character(x[1]))
+  nzchar(text) && !text %in% c("NA", "NULL")
+}
+
+#' Split a list held in one field ("aging; LLFS, blood") into its items.
+#'
+#' @param x A single string.
+#'
+#' @return A character vector, empty when there is nothing to show.
+#' @export
+split_pills <- function(x) {
+  if (!has_display_value(x)) {
+    return(character(0))
+  }
+  items <- trimws(strsplit(as.character(x[1]), "[,;]")[[1]])
+  items[nzchar(items)]
+}
+
+# A whole number with thousands separators, or a cutoff without the
+# scientific notation as.character() gives small values.
+format_display_number <- function(x) {
+  format(x, big.mark = ",", scientific = FALSE, drop0trailing = TRUE, trim = TRUE)
+}
+
+#' The categorical facts shown as chips at the top of the signature page.
+#'
+#' @param sig A one-row data.frame from SigRepo::searchSignature().
+#'
+#' @return A named character vector, label to value, of the filled fields.
+#' @export
+signature_chips <- function(sig) {
+  fields <- c(
+    Organism = "organism", Phenotype = "phenotype", Sample = "sample_type",
+    Platform = "platform", Direction = "type", Year = "year"
+  )
+  filled <- Filter(function(field) field %in% names(sig) && has_display_value(sig[[field]]), fields)
+  vapply(filled, function(field) trimws(as.character(sig[[field]][1])), character(1))
+}
+
+# The signature page's metadata, as headed sections of fields. `kind` says how
+# a field is drawn: plain text, a count, a list of pills, or a yes/no badge
+# reading SIGNATURE_FLAG_LABELS.
+SIGNATURE_METADATA_SECTIONS <- list(
+  list(title = "Cutoffs and thresholds", fields = list(
+    list(key = "score_cutoff", label = "Score cutoff", kind = "text"),
+    list(key = "logfc_cutoff", label = "LogFC cutoff", kind = "text"),
+    list(key = "p_value_cutoff", label = "P value cutoff", kind = "text"),
+    list(key = "adj_p_cutoff", label = "Adj. P cutoff", kind = "text"),
+    list(key = "cutoff_description", label = "Cutoff description", kind = "text")
+  )),
+  list(title = "Differential expression", fields = list(
+    list(key = "has_difexp", label = "Has difexp", kind = "badge"),
+    list(key = "num_of_difexp", label = "Difexp rows", kind = "count")
+  )),
+  list(title = "Details", fields = list(
+    list(key = "covariates", label = "Covariates", kind = "pills"),
+    list(key = "keywords", label = "Keywords", kind = "pills"),
+    list(key = "PMID", label = "PMID", kind = "text"),
+    list(key = "others", label = "Others", kind = "text")
+  )),
+  list(title = "Provenance", fields = list(
+    list(key = "user_name", label = "Owner", kind = "text"),
+    list(key = "date_created", label = "Created", kind = "text"),
+    list(key = "visibility", label = "Visibility", kind = "badge")
+  ))
+)
+
+#' A signature's metadata grouped under headings, empty fields left out.
+#'
+#' @param sig A one-row data.frame from SigRepo::searchSignature().
+#'
+#' @return A list of sections, each a `title` and its `fields`; a field is a
+#'   `label`, a `kind` ("text", "pills" or "badge"), a `value` and, for a
+#'   badge, a `tone` ("ok" or "neutral"). A section with no filled field is
+#'   dropped.
+#' @export
+signature_metadata_sections <- function(sig) {
+  shown_field <- function(field) {
+    if (!field$key %in% names(sig)) {
+      return(NULL)
+    }
+    raw <- sig[[field$key]][1]
+    if (!has_display_value(raw)) {
+      return(NULL)
+    }
+
+    if (identical(field$kind, "badge")) {
+      labels <- SIGNATURE_FLAG_LABELS[[field$key]]
+      on <- isTRUE(as.integer(raw) == 1L)
+      return(list(
+        label = field$label, kind = "badge",
+        value = labels[[if (on) "yes" else "no"]], tone = if (on) "ok" else "neutral"
+      ))
+    }
+    if (identical(field$kind, "pills")) {
+      return(list(label = field$label, kind = "pills", value = split_pills(raw)))
+    }
+    if (identical(field$kind, "count")) {
+      if (!isTRUE(as.numeric(raw) > 0)) {
+        return(NULL)
+      }
+      return(list(label = field$label, kind = "text", value = format_display_number(as.numeric(raw))))
+    }
+
+    value <- if (is.numeric(raw) && !field$key %in% SIGNATURE_TEXT_FILTER_COLUMNS) {
+      format_display_number(raw)
+    } else {
+      trimws(as.character(raw))
+    }
+    list(label = field$label, kind = "text", value = value)
+  }
+
+  sections <- lapply(SIGNATURE_METADATA_SECTIONS, function(section) {
+    list(title = section$title, fields = Filter(Negate(is.null), lapply(section$fields, shown_field)))
+  })
+  Filter(function(section) length(section$fields) > 0, sections)
+}
+
+#' The feature count and its up and down split.
+#'
+#' The split is drawn only for a bi-directional signature with both counts
+#' recorded: a one-direction gene set is all "up" by construction.
+#'
+#' @param sig A one-row data.frame from SigRepo::searchSignature().
+#' @param feature_rows The number of rows in the feature set, when it has
+#'   been fetched.
+#'
+#' @return A list of `total`, `up`, `down`, `split` and, when `split`, the
+#'   two percentages `up_pct` and `down_pct`.
+#' @export
+signature_feature_counts <- function(sig, feature_rows = NULL) {
+  count <- function(field) {
+    if (!field %in% names(sig) || is.na(sig[[field]][1])) NA_integer_ else as.integer(sig[[field]][1])
+  }
+  up <- count("num_up_regulated")
+  down <- count("num_down_regulated")
+  known <- !is.na(up) && !is.na(down)
+
+  total <- if (!is.null(feature_rows)) {
+    as.integer(feature_rows)
+  } else if (known) {
+    up + down
+  } else {
+    NA_integer_
+  }
+
+  split <- known && (up + down) > 0L && identical(trimws(as.character(sig$type[1])), "bi-directional")
+  counts <- list(total = total, up = up, down = down, split = split)
+  if (split) {
+    counts$up_pct <- 100 * up / (up + down)
+    counts$down_pct <- 100 * down / (up + down)
+  }
+  counts
+}
+
+#' The feature table of the signature page: strongest scores first.
+#'
+#' probe_id is an opaque key, so it is shown as itself and never in a symbol's
+#' place; the symbol column appears only when symbols could be resolved.
+#'
+#' @param features A data.frame from SigRepo::getSignatureFeatureSet().
+#' @param symbols A character vector of gene symbols named by feature_id, as
+#'   lookup_gene_symbols() returns, or NULL.
+#'
+#' @return A data.frame of symbol (when resolved), probe_id, score, direction
+#'   and group_label, for the columns `features` has.
+#' @export
+signature_feature_frame <- function(features, symbols = NULL) {
+  shown <- features
+
+  if ("score" %in% names(shown)) {
+    shown <- shown[order(-abs(shown$score), na.last = TRUE), , drop = FALSE]
+    shown$direction <- factor(
+      ifelse(is.na(shown$score), NA, ifelse(shown$score >= 0, "Up", "Down")),
+      levels = c("Up", "Down")
+    )
+  }
+
+  if (length(symbols) > 0 && "feature_id" %in% names(shown)) {
+    symbol <- unname(symbols[as.character(shown$feature_id)])
+    symbol[!is.na(symbol) & !nzchar(trimws(symbol))] <- NA
+    if (any(!is.na(symbol))) {
+      shown$symbol <- symbol
+    }
+  }
+
+  shown <- shown[, intersect(c("symbol", "probe_id", "score", "direction", "group_label"), names(shown)), drop = FALSE]
+  rownames(shown) <- NULL
+  shown
+}
+
+#' Gene symbols for a signature's features, by feature_id.
+#'
+#' Reads the assay's reference table through the user's own connection
+#' (api/lib/symbols.R). An assay with no symbol table, or a lookup that
+#' fails, gives no symbols; the feature table then goes without the column.
+#'
+#' @param conn_handler The signed-in user's connection handler.
+#' @param assay_type The signature's assay type.
+#' @param feature_ids The feature ids to resolve.
+#'
+#' @return A character vector named by feature_id, possibly empty.
+#' @export
+fetch_feature_symbols <- function(conn_handler, assay_type, feature_ids) {
+  ref_table <- if (has_display_value(assay_type)) enrichment_reference_table(as.character(assay_type)[1]) else NULL
+  feature_ids <- suppressWarnings(as.numeric(feature_ids))
+  feature_ids <- feature_ids[!is.na(feature_ids)]
+  if (is.null(ref_table) || length(feature_ids) == 0) {
+    return(character(0))
+  }
+
+  tryCatch({
+    conn <- SigRepo::conn_init(conn_handler = conn_handler)
+    on.exit(suppressWarnings(DBI::dbDisconnect(conn)), add = TRUE)
+    lookup_gene_symbols(conn, ref_table, format(feature_ids, scientific = FALSE, trim = TRUE))
+  }, error = function(e) {
+    message("Signature page: gene symbols could not be read: ", conditionMessage(e))
+    character(0)
+  })
+}

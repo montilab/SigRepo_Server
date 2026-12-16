@@ -617,3 +617,169 @@ test_that("a detail table leaves a camelCase statistic alone", {
 test_that("a detail table with no rows still renders", {
   expect_s3_class(signature_detail_table_widget(difexp_rows()[0, ]), "datatables")
 })
+
+# ---- the signature page address (issue #169) --------------------------------
+
+test_that("the signature id is read from the page's query string", {
+  expect_identical(signature_id_from_query("?signature=35979"), 35979L)
+  expect_identical(signature_id_from_query("?tab=home&signature=12"), 12L)
+  expect_identical(signature_id_from_query("signature=7"), 7L)
+})
+
+test_that("an address with no signature in it reads as none", {
+  for (search in list(NULL, "", "?", "?tab=home", NA_character_)) {
+    expect_null(signature_id_from_query(search))
+  }
+})
+
+test_that("an address that names a signature badly reads as NA, never as an id", {
+  # The id goes into a database lookup, so anything but a positive whole
+  # number is refused here. NA rather than NULL: the visitor asked for a
+  # signature page, and is owed a message instead of the tabs.
+  for (search in list("?signature=", "?signature=abc", "?signature=12abc", "?signature=1;drop",
+                      "?signature=35979' OR 1=1", "?signature=-4", "?signature=1.5",
+                      "?signature=0", "?signature=99999999999999999999")) {
+    expect_identical(signature_id_from_query(search), NA_integer_, info = search)
+  }
+})
+
+test_that("the signature page address round-trips through the query reader", {
+  expect_identical(signature_view_url(35979), "?signature=35979")
+  expect_identical(signature_id_from_query(signature_view_url(42L)), 42L)
+})
+
+# ---- the signature page's layout (issue #169) -------------------------------
+#
+# The page leads with the facts a reader judges a signature by: chips, the
+# feature count with its up and down split, metadata grouped under headings
+# with the empty fields left out, and the features strongest first.
+
+layout_sig <- data.frame(
+  signature_id = 35979, signature_name = "LLFS_Aging", organism = "Homo sapiens",
+  type = "bi-directional", assay_type = "transcriptomics", phenotype = "LLFS aging association",
+  platform = "transcriptomics by bulk RNA-seq", sample_type = "peripheral blood",
+  covariates = NA_character_, description = "Blood signature of age.",
+  score_cutoff = NA_real_, logfc_cutoff = NA_real_, p_value_cutoff = NA_real_, adj_p_cutoff = 0.01,
+  cutoff_description = NA_character_, keywords = "aging; LLFS, blood ;", PMID = NA_integer_,
+  year = NA_integer_, others = "NULL", has_difexp = 1L, num_of_difexp = 16138L,
+  num_up_regulated = 4184L, num_down_regulated = 4008L, user_name = "H_Nikoueian",
+  date_created = "2026-09-13 21:11:55", visibility = 1L,
+  signature_hashkey = "1200e26aaf2bc77a1b045c5d6d6a6069", stringsAsFactors = FALSE
+)
+
+test_that("a field counts as filled only when it holds something to show", {
+  for (empty in list(NULL, NA, NA_character_, "", "   ", "NA", "NULL", character(0))) {
+    expect_false(has_display_value(empty))
+  }
+  for (filled in list("none", "unknown", 0, 0.01, "0", 2016L)) {
+    expect_true(has_display_value(filled))
+  }
+})
+
+test_that("a list field splits on commas and semicolons into trimmed pills", {
+  expect_identical(split_pills("aging; LLFS, blood ;"), c("aging", "LLFS", "blood"))
+  expect_identical(split_pills("oralcancer,hnscc"), c("oralcancer", "hnscc"))
+  expect_identical(split_pills("single"), "single")
+  expect_identical(split_pills(NA), character(0))
+})
+
+test_that("the chips are the filled categorical facts, in a fixed order", {
+  expect_identical(
+    signature_chips(layout_sig),
+    c(Organism = "Homo sapiens", Phenotype = "LLFS aging association", Sample = "peripheral blood",
+      Platform = "transcriptomics by bulk RNA-seq", Direction = "bi-directional")
+  )
+  expect_identical(signature_chips(transform(layout_sig, year = 2016L))[["Year"]], "2016")
+})
+
+test_that("metadata is grouped under headings, and empty fields and sections are left out", {
+  sections <- signature_metadata_sections(layout_sig)
+
+  expect_identical(
+    vapply(sections, function(section) section$title, character(1)),
+    c("Cutoffs and thresholds", "Differential expression", "Details", "Provenance")
+  )
+  labels <- lapply(sections, function(section) vapply(section$fields, function(f) f$label, character(1)))
+  expect_identical(labels[[1]], "Adj. P cutoff")
+  expect_identical(labels[[2]], c("Has difexp", "Difexp rows"))
+  expect_identical(labels[[3]], "Keywords")
+  expect_identical(labels[[4]], c("Owner", "Created", "Visibility"))
+
+  expect_length(signature_metadata_sections(transform(layout_sig, adj_p_cutoff = NA_real_)), 3)
+})
+
+test_that("each metadata field says how it is drawn and what it reads", {
+  sections <- signature_metadata_sections(layout_sig)
+  field <- function(section, label) {
+    Filter(function(f) identical(f$label, label), sections[[section]]$fields)[[1]]
+  }
+
+  expect_identical(field(1, "Adj. P cutoff")[c("kind", "value")], list(kind = "text", value = "0.01"))
+  expect_identical(field(2, "Has difexp")[c("kind", "value", "tone")], list(kind = "badge", value = "Yes", tone = "ok"))
+  expect_identical(field(2, "Difexp rows")$value, "16,138")
+  expect_identical(field(3, "Keywords")[c("kind", "value")], list(kind = "pills", value = c("aging", "LLFS", "blood")))
+  expect_identical(field(4, "Visibility")[c("kind", "value", "tone")], list(kind = "badge", value = "Public", tone = "ok"))
+
+  private <- signature_metadata_sections(transform(layout_sig, visibility = 0L, has_difexp = 0L))
+  expect_identical(private[[4]]$fields[[3]][c("value", "tone")], list(value = "Private", tone = "neutral"))
+  expect_identical(private[[2]]$fields[[1]][c("value", "tone")], list(value = "No", tone = "neutral"))
+})
+
+test_that("the feature counts carry the up and down split for a bi-directional signature", {
+  counts <- signature_feature_counts(layout_sig, feature_rows = 8192L)
+
+  expect_identical(counts$total, 8192L)
+  expect_identical(counts[c("up", "down")], list(up = 4184L, down = 4008L))
+  expect_true(counts$split)
+  expect_equal(counts$up_pct + counts$down_pct, 100)
+  expect_equal(counts$up_pct, 100 * 4184 / 8192)
+})
+
+test_that("a split is not drawn where it says nothing", {
+  # A one-direction gene set is all "up" by construction, and a signature
+  # whose counts are missing has nothing to split.
+  uni <- transform(layout_sig, type = "uni-directional", num_up_regulated = 710L, num_down_regulated = 0L)
+  expect_false(signature_feature_counts(uni, feature_rows = 710L)$split)
+
+  unknown <- transform(layout_sig, num_up_regulated = NA_integer_, num_down_regulated = NA_integer_)
+  counts <- signature_feature_counts(unknown, feature_rows = 12L)
+  expect_false(counts$split)
+  expect_identical(counts$total, 12L)
+
+  expect_identical(signature_feature_counts(layout_sig, feature_rows = NULL)$total, 8192L)
+})
+
+test_that("the feature table lists the strongest scores first, with symbols and direction", {
+  features <- data.frame(
+    feature_id = c(10, 19, 22, 25), probe_id = c("feature_1", "feature_2", "feature_3", "feature_4"),
+    score = c(-0.5, 3, NA, -4), group_label = c("down", "up", "up", "down"), stringsAsFactors = FALSE
+  )
+  shown <- signature_feature_frame(features, symbols = c("19" = "TP53", "25" = "MYC", "10" = ""))
+
+  expect_identical(names(shown), c("symbol", "probe_id", "score", "direction", "group_label"))
+  expect_identical(shown$probe_id, c("feature_4", "feature_2", "feature_1", "feature_3"))
+  expect_identical(shown$symbol, c("MYC", "TP53", NA, NA))
+  expect_identical(as.character(shown$direction), c("Down", "Up", "Down", NA))
+  expect_identical(shown$score, c(-4, 3, -0.5, NA))
+})
+
+test_that("the feature table has no symbol column when none could be resolved", {
+  # probe_id is an opaque key, so it is never shown in a symbol's place.
+  features <- data.frame(feature_id = c(1, 2), probe_id = c("a", "b"), score = c(1, 2),
+                         group_label = "g", stringsAsFactors = FALSE)
+
+  expect_identical(names(signature_feature_frame(features, symbols = character(0))),
+                   c("probe_id", "score", "direction", "group_label"))
+  expect_identical(names(signature_feature_frame(features, symbols = NULL)),
+                   c("probe_id", "score", "direction", "group_label"))
+  expect_equal(nrow(signature_feature_frame(features[0, ], symbols = NULL)), 0)
+})
+
+test_that("no symbols are looked up for an assay without a symbol table, or for no features", {
+  # The handler would fail if it were used: neither call may reach the database.
+  source(testthat::test_path("../../api/lib/symbols.R"), local = FALSE)
+
+  expect_identical(fetch_feature_symbols("not-a-handler", "metabolomics", c(1, 2)), character(0))
+  expect_identical(fetch_feature_symbols("not-a-handler", NA, c(1, 2)), character(0))
+  expect_identical(fetch_feature_symbols("not-a-handler", "transcriptomics", numeric(0)), character(0))
+})

@@ -40,7 +40,7 @@ signature_module_ui <- function(id) {
         uiOutput(ns("signature_actions")),
         p(
           class = "sr-helper",
-          "Highlight one or more rows to add them to the basket. The most recently clicked row becomes the active selection, and View loads its full contents on demand."
+          "Highlight one or more rows to add them to the basket. The most recently clicked row becomes the active selection, and View opens it on its own page."
         ),
         DT::DTOutput(ns("signature_tbl"))
       ),
@@ -50,7 +50,7 @@ signature_module_ui <- function(id) {
         tags$h3("Selected signature"),
         p(
           class = "sr-helper",
-          "Selecting a row updates the active signature. Use View to load the full metadata and data tables below."
+          "Selecting a row updates the active signature. View opens its metadata, features and differential expression in a new tab."
         ),
         uiOutput(ns("signature_detail_panel"))
       )
@@ -78,8 +78,6 @@ signature_module_server <- function(id,
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
     selected_sig <- reactiveVal(NULL)
-    signature_feature_set <- reactiveVal(NULL)
-    signature_difexp <- reactiveVal(NULL)
     access_user_tbl <- reactiveVal(NULL)
     current_access <- reactiveVal(NULL)
     basket_signatures <- reactiveVal(data.frame())
@@ -123,29 +121,11 @@ signature_module_server <- function(id,
       )
     }
 
-    current_signature_feature_set <- reactive({
-      req(signature_feature_set())
-      signature_feature_set()
-    })
-
     fetch_selected_signature <- function(sig_id) {
       SigRepo::getSignature(
         conn_handler = user_conn_handler(),
         signature_id = sig_id
       )
-    }
-
-    fetch_signature_feature_set <- function(sig_id) {
-      feature_set <- SigRepo::getSignatureFeatureSet(
-        conn_handler = user_conn_handler(),
-        signature_id = sig_id
-      )
-
-      if (is.list(feature_set) && length(feature_set) == 1 && is.data.frame(feature_set[[1]])) {
-        return(feature_set[[1]])
-      }
-
-      feature_set
     }
 
     empty_string_to_null <- function(x) {
@@ -475,8 +455,6 @@ signature_module_server <- function(id,
 
       if (length(rows) == 0) {
         selected_sig(NULL)
-        signature_feature_set(NULL)
-        signature_difexp(NULL)
         last_clicked_row(NULL)
         return()
       }
@@ -490,8 +468,6 @@ signature_module_server <- function(id,
       df <- signature_db()
       sig <- df[detail_row, , drop = FALSE]
       selected_sig(sig)
-      signature_feature_set(NULL)
-      signature_difexp(NULL)
     })
 
     output$signature_actions <- renderUI({
@@ -522,7 +498,16 @@ signature_module_server <- function(id,
           ),
           div(
             class = "sr-actions",
-            actionButton(ns("view_btn"), "View", class = "btn-primary"),
+            # A link, not a button: the signature opens on its own page in a
+            # new tab (modules/signature_view_module.R), which the sign-in
+            # token keeps signed in.
+            tags$a(
+              "View",
+              class = "btn btn-primary",
+              href = signature_view_url(sig$signature_id[[1]]),
+              target = "_blank",
+              rel = "noopener"
+            ),
             downloadButton(ns("download_btn"), "Download"),
             action_dropdown_ui(
               id_suffix = "local",
@@ -604,161 +589,23 @@ signature_module_server <- function(id,
         )
       }
 
-      if (is.null(signature_feature_set())) {
-        return(
-          tagList(
-            div(
-              class = "sr-summary",
-              div(
-                class = "sr-summary-item",
-                tags$strong("Signature"),
-                tags$span(field_value(sig, "signature_name"))
-              ),
-              div(
-                class = "sr-summary-item",
-                tags$strong("Owner"),
-                tags$span(field_value(sig, "user_name"))
-              ),
-              div(
-                class = "sr-summary-item",
-                tags$strong("Visibility"),
-                tags$span(field_value(sig, "visibility"))
-              ),
-              div(
-                class = "sr-summary-item",
-                tags$strong("Created"),
-                tags$span(field_value(sig, "date_created"))
-              )
-            ),
-            div(
-              class = "sr-empty",
-              "The selected signature has not been loaded yet. Click View to fetch its signature feature set."
-            )
-          )
-        )
+      summary_item <- function(label, field) {
+        div(class = "sr-summary-item", tags$strong(label), tags$span(field_value(sig, field)))
       }
 
       tagList(
         div(
           class = "sr-summary",
-          div(
-            class = "sr-summary-item",
-            tags$strong("Signature"),
-            tags$span(field_value(sig, "signature_name"))
-          ),
-          div(
-            class = "sr-summary-item",
-            tags$strong("Owner"),
-            tags$span(field_value(sig, "user_name"))
-          ),
-          div(
-            class = "sr-summary-item",
-            tags$strong("Visibility"),
-            tags$span(field_value(sig, "visibility"))
-          ),
-          div(
-            class = "sr-summary-item",
-            tags$strong("Created"),
-            tags$span(field_value(sig, "date_created"))
-          )
+          summary_item("Signature", "signature_name"),
+          summary_item("Owner", "user_name"),
+          summary_item("Visibility", "visibility"),
+          summary_item("Created", "date_created")
         ),
-        tabsetPanel(
-          tabPanel(
-            "Metadata",
-            div(class = "sr-table", DT::DTOutput(session$ns("signature_metadata_table")))
-          ),
-          tabPanel("Signature", DT::DTOutput(session$ns("signature_file_table"))),
-          tabPanel(
-            "Differential Expression",
-            div(
-              class = "sr-helper",
-              "Differential expression is loaded separately to keep the signature view responsive."
-            ),
-            div(
-              class = "sr-actions",
-              actionButton(ns("load_difexp_btn"), "Get Difexp")
-            ),
-            uiOutput(ns("difexp_panel"))
-          )
+        div(
+          class = "sr-empty",
+          "View opens this signature's metadata, features and differential expression in a new tab."
         )
       )
-    })
-
-    output$signature_metadata_table <- DT::renderDataTable({
-      req(selected_sig())
-
-      df <- signature_metadata_frame(selected_sig())
-
-      DatatableFX(
-        df,
-        hidden_columns = integer(0),
-        scrollY = "360px"
-      )
-    }, server = TRUE)
-
-    output$signature_file_table <- DT::renderDataTable({
-      req(current_signature_feature_set())
-
-      signature_detail_table_widget(current_signature_feature_set())
-    }, server = TRUE)
-
-    output$difexp_panel <- renderUI({
-      if (is.null(signature_difexp())) {
-        return(
-          div(
-            class = "sr-empty",
-            "Differential expression has not been loaded yet."
-          )
-        )
-      }
-
-      DT::DTOutput(session$ns("difexp_file_table"))
-    })
-
-    output$difexp_file_table <- DT::renderDataTable({
-      req(signature_difexp())
-
-      signature_detail_table_widget(signature_difexp())
-    }, server = TRUE)
-
-    observeEvent(input$view_btn, {
-      req(selected_sig())
-
-      tryCatch({
-        signature_feature_set(fetch_signature_feature_set(selected_sig()$signature_id[[1]]))
-        signature_difexp(NULL)
-        showNotification("Signature feature set loaded.", type = "message")
-      }, error = function(e) {
-        showNotification(
-          paste("Failed to load signature feature set:", e$message),
-          type = "error",
-          duration = 8
-        )
-      })
-    })
-
-    observeEvent(input$load_difexp_btn, {
-      req(selected_sig(), signature_feature_set())
-
-      tryCatch({
-        sig_obj <- fetch_selected_signature(selected_sig()$signature_id[[1]])
-
-        if (is.list(sig_obj) && length(sig_obj) >= 1 && !is.null(sig_obj[[1]]$difexp)) {
-          signature_difexp(sig_obj[[1]]$difexp)
-        } else if (!is.null(sig_obj$difexp)) {
-          signature_difexp(sig_obj$difexp)
-        } else {
-          stop("No differential expression table was returned for this signature.")
-        }
-
-        showNotification("Differential expression loaded.", type = "message")
-      }, error = function(e) {
-        showNotification(
-          paste("Failed to load differential expression:", e$message),
-          type = "error",
-          duration = 8
-        )
-      })
     })
 
     observeEvent(input$add_to_basket_btn, {
@@ -1147,8 +994,6 @@ signature_module_server <- function(id,
         showNotification("Signature deleted successfully.", type = "message")
         removeModal()
         selected_sig(NULL)
-        signature_feature_set(NULL)
-        signature_difexp(NULL)
         signature_trigger(signature_trigger() + 1)
       }, error = function(e) {
         message("Error deleting signature: ", e$message)
