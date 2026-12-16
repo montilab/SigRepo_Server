@@ -74,123 +74,120 @@ annotate_module_ui <- function(id) {
       ),
 
       div(
-        class = "sr-columns",
-        div(
-          class = "sr-column",
+        class = "sr-steps",
 
-          div(
-            class = "card",
-            span(class = "sr-step", "Step 1"),
-            tags$h3("Signatures"),
-            radioButtons(ns("source"), "Where the signatures come from", choices = ANNOTATE_SOURCE_CHOICES, inline = TRUE),
-            conditionalPanel(
-              condition = "input.source == 'repository'",
-              ns = ns,
-              tags$p(class = "sr-muted", sprintf(
-                "Pick up to %d signatures. Picks are kept by signature, so they stay when the filters change.", ANNOTATE_MAX_SIGNATURES
-              )),
-              div(
-                class = "sr-facets",
-                lapply(names(COMPARE_FACETS), function(facet) {
-                  selectInput(ns(paste0("facet_", facet)), COMPARE_FACETS[[facet]], choices = c("All" = "all"))
-                })
-              ),
-              DT::DTOutput(ns("signature_table")),
-              div(class = "sr-actions", actionLink(ns("clear_picks"), "Clear picked signatures", icon = icon("xmark")))
-            ),
-            conditionalPanel(
-              condition = "input.source == 'upload'",
-              ns = ns,
-              fileInput(ns("upload"), "Upload OmicSignature .rds", multiple = TRUE, accept = ".rds", width = "100%"),
-              helpText(
-                "An OmicSignature, a named list of them, or an OmicSignatureCollection. List names become the query labels.",
-                "Gene symbols missing from a signature are looked up in the repository's reference tables."
-              )
-            ),
-            conditionalPanel(
-              condition = "input.source == 'genes'",
-              ns = ns,
-              textAreaInput(
-                ns("gene_text"), "Gene lists", rows = 8, width = "100%",
-                placeholder = "# Up in treatment\nTP53\nMYC, CDK4\n\n# Ranked by t statistic\nIL6 4.2\nTNF 3.1\nCXCL8 -2.7"
-              ),
-              fileInput(ns("gene_file"), "Or upload gene lists", accept = c(".txt", ".csv", ".tsv", ".gmt"), width = "100%"),
-              helpText(
-                "Start each list with '# name'. Genes can be separated by commas, spaces or new lines.",
-                "Lines of 'GENE score' make a ranked list, used in the order given: the KS test accepts plain or ranked lists,",
-                "GSEA needs ranked lists and the hypergeometric test plain ones.",
-                "Files: GMT, a CSV/TSV with gene (and optional score and list) columns, or text in the same format."
-              )
-            ),
-            uiOutput(ns("signature_summary"))
-          ),
-
-          div(
-            class = "card",
-            span(class = "sr-step", "Step 2"),
-            tags$h3("Organism and genesets"),
-            selectInput(ns("species"), "Organism (required)", choices = species_choices, selected = "Homo sapiens"),
-            helpText(
-              "The organism of every signature in the run, and the species MSigDB collections are loaded for.",
-              "A run tests one organism: signatures of another organism cannot run together."
-            ),
-            radioButtons(ns("geneset_source"), NULL, choices = geneset_sources, inline = TRUE),
-            conditionalPanel(
-              condition = "input.geneset_source == 'msigdb'",
-              ns = ns,
-              div(
-                class = "sr-facets",
-                selectInput(ns("collection"), "Collection", choices = annotate_collection_choices("Homo sapiens")),
-                selectInput(ns("subcollection"), "Subcollection", choices = c("None" = ""))
-              ),
-              helpText(
-                "The collections offered are the ones in this server's MSigDB cache for the organism.",
-                "The largest (C2, C5) are left out: a run against them needs more memory than the server has.",
-                "For anything else, load custom genesets."
-              )
-            ),
-            conditionalPanel(
-              condition = "input.geneset_source == 'custom'",
-              ns = ns,
-              fileInput(ns("custom_file"), "GMT or CSV (geneset_name, gene_symbol)", accept = c(".gmt", ".csv"), width = "100%"),
-              tags$details(
-                tags$summary("Or type a single geneset"),
-                textInput(ns("custom_name"), "Geneset name"),
-                textAreaInput(ns("custom_genes"), "Genes", rows = 4, width = "100%", placeholder = "TP53, MYC, CDK4")
-              )
-            ),
-            checkboxInput(ns("clean"), with_default("Clean geneset labels (e.g. HALLMARK_MYC_TARGETS_V1 -> Myc Targets V1)", "msigdb_clean"),
-                          value = ANNOTATE_DEFAULTS$msigdb_clean),
+        sr_step_card(
+          ns, 1, "Signatures", open = TRUE,
+          radioButtons(ns("source"), "Where the signatures come from", choices = ANNOTATE_SOURCE_CHOICES, inline = TRUE),
+          conditionalPanel(
+            condition = "input.source == 'repository'",
+            ns = ns,
             div(
-              class = "sr-actions",
-              actionButton(ns("load_genesets"), "Load genesets", class = "btn-primary", icon = icon("layer-group")),
-              uiOutput(ns("genesets_status"), inline = TRUE)
+              class = "sr-facets",
+              lapply(names(COMPARE_FACETS), function(facet) {
+                selectInput(ns(paste0("facet_", facet)), COMPARE_FACETS[[facet]], choices = c("All" = "all"))
+              })
+            ),
+            DT::DTOutput(ns("signature_table")),
+            div(class = "sr-actions", actionLink(ns("clear_picks"), "Clear picked signatures", icon = icon("xmark")))
+          ),
+          conditionalPanel(
+            condition = "input.source == 'upload'",
+            ns = ns,
+            fileInput(ns("upload"), "Upload OmicSignature .rds", multiple = TRUE, accept = ".rds", width = "100%"),
+            helpText("An OmicSignature, a named list of them, or an OmicSignatureCollection.")
+          ),
+          conditionalPanel(
+            condition = "input.source == 'genes'",
+            ns = ns,
+            textAreaInput(
+              ns("gene_text"), "Gene lists", rows = 8, width = "100%",
+              placeholder = "# Up in treatment\nTP53\nMYC, CDK4\n\n# Ranked by t statistic\nIL6 4.2\nTNF 3.1\nCXCL8 -2.7"
+            ),
+            helpText("Start each list with '# name'. Lines of 'GENE score' make a ranked list."),
+            fileInput(ns("gene_file"), "Or upload gene lists", accept = c(".txt", ".csv", ".tsv", ".gmt"), width = "100%")
+          ),
+          uiOutput(ns("signature_summary")),
+          about = tagList(
+            tags$p(sprintf(
+              "Repository: pick up to %d signatures. Picks are kept by signature, so they stay when the filters change.",
+              ANNOTATE_MAX_SIGNATURES
+            )),
+            tags$p(
+              "Uploads: list names become the query labels.",
+              "Gene symbols missing from a signature are looked up in the repository's reference tables."
+            ),
+            tags$p(
+              "Gene lists: genes can be separated by commas, spaces or new lines.",
+              "Ranked lists are used in the order given: the KS test accepts plain or ranked lists,",
+              "GSEA needs ranked lists and the hypergeometric test plain ones.",
+              "Files: GMT, a CSV/TSV with gene (and optional score and list) columns, or text in the same format."
             )
           )
         ),
 
-        div(
-          class = "sr-column",
+        sr_step_card(
+          ns, 2, "Genesets",
+          selectInput(ns("species"), "Organism (required)", choices = species_choices, selected = "Homo sapiens"),
+          radioButtons(ns("geneset_source"), NULL, choices = geneset_sources, inline = TRUE),
+          conditionalPanel(
+            condition = "input.geneset_source == 'msigdb'",
+            ns = ns,
+            div(
+              class = "sr-facets",
+              selectInput(ns("collection"), "Collection", choices = annotate_collection_choices("Homo sapiens")),
+              selectInput(ns("subcollection"), "Subcollection", choices = c("None" = ""))
+            )
+          ),
+          conditionalPanel(
+            condition = "input.geneset_source == 'custom'",
+            ns = ns,
+            fileInput(ns("custom_file"), "GMT or CSV (geneset_name, gene_symbol)", accept = c(".gmt", ".csv"), width = "100%"),
+            tags$details(
+              tags$summary("Or type a single geneset"),
+              textInput(ns("custom_name"), "Geneset name"),
+              textAreaInput(ns("custom_genes"), "Genes", rows = 4, width = "100%", placeholder = "TP53, MYC, CDK4")
+            )
+          ),
           div(
-            class = "card",
-            span(class = "sr-step", "Step 3"),
-            tags$h3("Test"),
-            selectInput(ns("test"), "Test (required)", choices = ANNOTATE_TEST_CHOICES, selected = ANNOTATE_DEFAULTS$test),
-            uiOutput(ns("test_help")),
+            class = "sr-actions",
+            actionButton(ns("load_genesets"), "Load genesets", class = "btn-primary", icon = icon("layer-group")),
+            uiOutput(ns("genesets_status"), inline = TRUE)
+          ),
+          more = checkboxInput(
+            ns("clean"), with_default("Clean geneset labels (e.g. HALLMARK_MYC_TARGETS_V1 -> Myc Targets V1)", "msigdb_clean"),
+            value = ANNOTATE_DEFAULTS$msigdb_clean
+          ),
+          about = tagList(
+            tags$p(
+              "The organism is that of every signature in the run, and the species MSigDB collections are loaded for.",
+              "A run tests one organism: signatures of another organism cannot run together."
+            ),
+            tags$p(
+              "The collections offered are the ones in this server's MSigDB cache for the organism.",
+              "The largest (C2, C5) are left out: a run against them needs more memory than the server has.",
+              "For anything else, load custom genesets."
+            ),
+            tags$p("Changing the collection, the file or the label cleaning drops the loaded genesets, so load them again.")
+          )
+        ),
 
+        sr_step_card(
+          ns, 3, "Test",
+          selectInput(ns("test"), "Test (required)", choices = ANNOTATE_TEST_CHOICES, selected = ANNOTATE_DEFAULTS$test),
+          conditionalPanel(
+            condition = "input.test == 'hypergeometric' && input.source != 'genes'",
+            ns = ns,
+            checkboxInput(ns("split"), "Split signatures by group label", value = ANNOTATE_DEFAULTS$split)
+          ),
+          reset = TRUE,
+          more = tagList(
             conditionalPanel(
               condition = "input.test == 'hypergeometric'",
               ns = ns,
-              conditionalPanel(
-                condition = "input.source != 'genes'",
-                ns = ns,
-                checkboxInput(ns("split"), with_default("Split signatures by group label", "split"), value = ANNOTATE_DEFAULTS$split)
-              ),
               numericInput(ns("min_query_genes"), with_default("Min query genes in genesets", "min_query_genes"),
                            value = ANNOTATE_DEFAULTS$min_query_genes, min = 1, step = 1)
             ),
-
-            tags$h4("Background"),
             selectInput(
               ns("background_mode"), with_default("Background", "background"),
               choices = c(
@@ -216,35 +213,40 @@ annotate_module_ui <- function(id) {
               condition = "input.background_mode == 'per_signature'",
               ns = ns,
               uiOutput(ns("background_table"))
-            ),
-            helpText(
-              "Auto uses each signature's measured difexp genes for the hypergeometric test when the difexp looks complete,",
+            )
+          ),
+          about = tagList(
+            uiOutput(ns("test_help")),
+            tags$p(
+              "Background: Auto uses each signature's measured difexp genes for the hypergeometric test when the difexp looks complete,",
               "and 23467 with a warning when it looks filtered. KS and GSEA rank the whole table, so a population size",
               "does not change them; a gene universe or difexp background reduces queries and genesets to those genes."
             ),
-            helpText(
+            tags$p(
               "Every other runHypeR() argument stays at its default: the ranked table is the difexp, ranked by the score",
               "column and tested at both ends, with power 1, fgsea's own sampling and seed, FDR pooled across the run, and",
               "every geneset kept (filter the plots instead)."
             )
-          ),
-
-          div(
-            class = "card",
-            span(class = "sr-step", "Step 4"),
-            tags$h3("Preview and run"),
-            uiOutput(ns("readiness")),
-            div(
-              class = "sr-actions",
-              actionButton(ns("preview"), "Preview queries", icon = icon("list-check")),
-              actionButton(ns("run"), "Run enrichment", class = "btn-primary", icon = icon("play"))
-            ),
-            uiOutput(ns("preview_output"))
           )
         )
       ),
 
       div(
+        class = "card sr-runbar",
+        div(
+          class = "sr-runbar-row",
+          uiOutput(ns("readiness")),
+          div(
+            class = "sr-actions",
+            actionButton(ns("preview"), "Preview queries", icon = icon("list-check")),
+            actionButton(ns("run"), "Run enrichment", class = "btn-primary", icon = icon("play"))
+          )
+        ),
+        uiOutput(ns("preview_output"))
+      ),
+
+      div(
+        id = ns("results"),
         class = "card",
         span(class = "sr-step", "Results"),
         uiOutput(ns("run_messages")),
@@ -372,7 +374,7 @@ annotate_module_server <- function(id, signature_db, user_conn_handler,
     output$signature_table <- DT::renderDT({
       v <- view()
       selected <- which(as.character(v$signature_id) %in% isolate(picks()))
-      DatatableFX(v, hidden_columns = integer(), scrollY = "280px",
+      DatatableFX(v, hidden_columns = integer(), scrollY = "280px", picker = TRUE,
                   row_selection = list(mode = "multiple", selected = selected))
     }, server = TRUE)
 
@@ -612,8 +614,8 @@ annotate_module_server <- function(id, signature_db, user_conn_handler,
       )
     })
 
-    # The tab exposes the organism, the test, how signatures are split and the
-    # background; every other runHypeR() argument stays at its default, and is
+    # The tab exposes the organism, the test, how signatures are split, the
+    # smallest query the hypergeometric test takes and the background; every other runHypeR() argument stays at its default, and is
     # named here so the R code and the defaults cannot drift apart.
     settings <- reactive({
       test <- input$test %||% ANNOTATE_DEFAULTS$test
@@ -621,6 +623,7 @@ annotate_module_server <- function(id, signature_db, user_conn_handler,
         organism = input$species %||% "",
         test = test,
         split = input$split %||% ANNOTATE_DEFAULTS$split,
+        min_query_genes = annotate_number_or(input$min_query_genes, ANNOTATE_DEFAULTS$min_query_genes, min = 1),
         fgsea_args = ANNOTATE_FGSEA_DEFAULTS,
         background = background()$value
       ))
@@ -633,7 +636,13 @@ annotate_module_server <- function(id, signature_db, user_conn_handler,
     readiness <- reactive({
       source <- input$source %||% "repository"
       s <- settings()
+      # Each problem with the step that fixes it, so the run bar can link there.
       problems <- character()
+      steps <- integer()
+      add <- function(text, step) {
+        problems <<- c(problems, text)
+        steps <<- c(steps, rep(as.integer(step), length(text)))
+      }
       notes <- character()
       # runHypeR() stops when a signature is not of the requested organism;
       # previewing the queries does not need it, so these block a run only.
@@ -641,7 +650,7 @@ annotate_module_server <- function(id, signature_db, user_conn_handler,
 
       if (identical(source, "repository")) {
         rows <- picked_rows()
-        if (nrow(rows) == 0) problems <- c(problems, "Pick at least one signature from the repository.")
+        if (nrow(rows) == 0) add("Pick at least one signature from the repository.", 1)
         ranked_difexp <- !identical(s$test, "hypergeometric")
         no_difexp <- rows$signature_name[!is.na(rows$has_difexp) & as.integer(rows$has_difexp) != 1L]
         if (ranked_difexp && length(no_difexp) > 0) {
@@ -653,44 +662,54 @@ annotate_module_server <- function(id, signature_db, user_conn_handler,
         }
       } else if (identical(source, "upload")) {
         u <- uploads()
-        if (!is.null(u$error)) problems <- c(problems, u$error)
+        if (!is.null(u$error)) add(u$error, 1)
         if (length(u$signatures) > 0) {
           organisms <- vapply(u$signatures, function(sig) as.character(sig$metadata$organism %||% NA_character_)[1], character(1))
           organism_problems <- annotate_organism_problem(names(u$signatures), organisms, s$organism)
         }
-        if (length(u$signatures) == 0 && is.null(u$error)) problems <- c(problems, "Upload at least one OmicSignature .rds file.")
+        if (length(u$signatures) == 0 && is.null(u$error)) add("Upload at least one OmicSignature .rds file.", 1)
         if (length(u$signatures) > ANNOTATE_MAX_SIGNATURES) {
-          problems <- c(problems, sprintf("A run takes at most %d signatures; the uploads hold %d.", ANNOTATE_MAX_SIGNATURES, length(u$signatures)))
+          add(sprintf("A run takes at most %d signatures; the uploads hold %d.", ANNOTATE_MAX_SIGNATURES, length(u$signatures)), 1)
         }
       } else {
         g <- gene_lists()
-        problems <- c(problems, if (!is.null(g$error)) g$error else annotate_check_gene_lists(g$lists, s$test))
+        add(if (!is.null(g$error)) g$error else annotate_check_gene_lists(g$lists, s$test), 1)
       }
       preview_problems <- problems
       if (!nzchar(s$organism %||% "")) {
-        problems <- c(problems, "Choose the organism of the signatures in Step 2.")
+        add("Choose the organism of the signatures in Step 2.", 2)
       }
-      problems <- c(problems, organism_problems)
+      add(organism_problems, 2)
 
       if (identical(source, "genes") && identical(input$background_mode, "per_signature")) {
-        problems <- c(problems, "A per-signature background needs repository or uploaded signatures; gene lists take one background.")
+        add("A per-signature background needs repository or uploaded signatures; gene lists take one background.", 3)
       }
-      if (!is.null(background()$error)) problems <- c(problems, background()$error)
+      if (!is.null(background()$error)) add(background()$error, 3)
       state <- genesets_state()
-      if (is.null(state$genesets)) problems <- c(problems, "Load genesets in Step 2.")
+      if (is.null(state$genesets)) add("Load genesets in Step 2.", 2)
 
+      keep <- !duplicated(problems)
       list(ready = length(problems) == 0, preview_ready = length(preview_problems) == 0,
-           problems = unique(problems), notes = unique(notes))
+           problems = problems[keep], problem_steps = steps[keep], notes = unique(notes))
     })
 
     output$readiness <- renderUI({
       r <- readiness()
+      step_link <- function(text, step) {
+        tags$a(
+          href = "#",
+          onclick = sprintf("Shiny.setInputValue('%s', %d, {priority: 'event'}); return false;", ns("goto_step"), step),
+          text
+        )
+      }
       div(
         class = "sr-readiness",
         if (r$ready) {
           div(class = "sr-ok", icon("circle-check"), " Ready to run.")
         } else {
-          tags$ul(lapply(r$problems, function(p) tags$li(class = "sr-problem", p)))
+          tags$ul(lapply(seq_along(r$problems), function(i) {
+            tags$li(class = "sr-problem", step_link(r$problems[i], r$problem_steps[i]))
+          }))
         },
         if (length(r$notes) > 0) tags$ul(lapply(r$notes, function(n) tags$li(class = "sr-note", n)))
       )
@@ -701,6 +720,74 @@ annotate_module_server <- function(id, signature_db, user_conn_handler,
       shinyjs::toggleState("run", condition = r$ready)
       shinyjs::toggleState("preview", condition = r$preview_ready)
     })
+
+    # ---- steps ------------------------------------------------------------------
+
+    steps <- sr_step_server(input, session, 3)
+
+    # A readiness problem opens the step that fixes it; a background problem
+    # sits behind Step 3's "More options", so that opens too.
+    observeEvent(input$goto_step, {
+      steps$set(input$goto_step)
+      if (identical(as.integer(input$goto_step), 3L)) {
+        shinyjs::runjs(sprintf("$('#%s details.sr-more').prop('open', true);", ns("step3")))
+      }
+    })
+
+    # The first readiness problem a step owns, so a closed step shows what
+    # blocks the run. "Load genesets" is left to Step 2's own wording.
+    step_problem <- function(k) {
+      r <- readiness()
+      p <- setdiff(r$problems[r$problem_steps == k], "Load genesets in Step 2.")
+      if (length(p) > 0) p[1]
+    }
+
+    output$step1_summary <- renderUI({
+      source <- input$source %||% "repository"
+      names <- if (identical(source, "repository")) {
+        picked_rows()$signature_name
+      } else if (identical(source, "upload")) {
+        names(uploads()$signatures)
+      } else {
+        names(gene_lists()$lists)
+      }
+      error <- switch(source, upload = uploads()$error, genes = gene_lists()$error, NULL)
+      # With nothing chosen the summary says so itself.
+      problem <- error %||% if (length(names) > 0) step_problem(1)
+      sr_step_summary_ui(annotate_signatures_summary(source, names, problem = problem))
+    })
+
+    output$step2_summary <- renderUI({
+      state <- genesets_state()
+      sr_step_summary_ui(annotate_genesets_summary(
+        input$species, if (!is.null(state$genesets)) state$description, error = state$error %||% step_problem(2)
+      ))
+    })
+
+    output$step3_summary <- renderUI({
+      s <- settings()
+      problem <- step_problem(3)
+      sr_step_summary_ui(if (!is.null(problem)) {
+        list(text = problem, warn = TRUE)
+      } else {
+        annotate_test_summary(
+          s$test, split = s$split, source = input$source %||% "repository",
+          background_mode = input$background_mode %||% "default", min_query_genes = s$min_query_genes
+        )
+      })
+    })
+
+    observeEvent(input$step3_reset, {
+      updateNumericInput(session, "min_query_genes", value = ANNOTATE_DEFAULTS$min_query_genes)
+      updateSelectInput(session, "background_mode", selected = "default")
+      updateNumericInput(session, "background_number", value = 23467)
+      updateTextAreaInput(session, "background_genes", value = "")
+    })
+
+    # Help and per-signature inputs sit inside <details>, which opens without
+    # telling Shiny; they render while closed so they are there when it opens.
+    outputOptions(output, "test_help", suspendWhenHidden = FALSE)
+    outputOptions(output, "background_table", suspendWhenHidden = FALSE)
 
     # ---- building, previewing and running ------------------------------------
 
@@ -763,6 +850,7 @@ annotate_module_server <- function(id, signature_db, user_conn_handler,
 
     observeEvent(input$run, {
       req(readiness()$ready)
+      steps$set(NULL)
       loaded <- genesets_state()
       args <- build_args(genesets = loaded$genesets)
       outcome <- withProgress(
@@ -784,6 +872,14 @@ annotate_module_server <- function(id, signature_db, user_conn_handler,
         outcome
       ))
     })
+
+    # A finished run brings its results into view.
+    observeEvent(run_state(), {
+      # After the flush, so the results are on the page to scroll to.
+      session$onFlushed(function() {
+        shinyjs::runjs(sprintf("document.getElementById('%s').scrollIntoView({behavior: 'smooth', block: 'start'});", ns("results")))
+      }, once = TRUE)
+    }, ignoreInit = TRUE)
 
     result <- reactive({
       run_state()$result
@@ -1130,7 +1226,8 @@ annotate_module_server <- function(id, signature_db, user_conn_handler,
       genesets_state = genesets_state,
       picks = picks,
       readiness = readiness,
-      settings = settings
+      settings = settings,
+      steps = steps
     )
   })
 }

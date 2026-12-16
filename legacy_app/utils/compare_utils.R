@@ -560,3 +560,68 @@ compare_r_call <- function(args) {
   call <- base::paste0("res <- SigRepo::compareSignatures(\n", base::paste(lines, collapse = ",\n"), "\n)")
   base::paste(c(header, if (base::length(header) > 0) "", call), collapse = "\n")
 }
+
+
+# ---- step summary lines ------------------------------------------------------
+#
+# What a collapsed step says about itself: list(text, warn). `warn` marks a
+# step that still blocks the run or holds an error.
+
+# The settings shown on the face of Step 2; every other one sits behind "More
+# options" and is counted by compare_changed_options() when off its default.
+COMPARE_FACE_SETTINGS <- c("method", "score_cutoff", "adj_p_cutoff")
+COMPARE_GSEA_SETTINGS <- c("gsea_score", "minSize", "maxSize")
+
+# How many hidden settings differ from compareSignatures()'s defaults. The
+# GSEA settings count only for GSEA, and any typed label pairing counts once.
+compare_changed_options <- function(settings, n_pairing = 0L) {
+  hidden <- base::setdiff(base::names(COMPARE_DEFAULTS), COMPARE_FACE_SETTINGS)
+  if (!base::identical(settings$method, "gsea")) {
+    hidden <- base::setdiff(hidden, COMPARE_GSEA_SETTINGS)
+  }
+  same <- function(nm) {
+    value <- settings[[nm]]
+    default <- COMPARE_DEFAULTS[[nm]]
+    if (base::is.null(value) || base::is.null(default)) return(base::is.null(value) && base::is.null(default))
+    if (base::length(value) == 1 && base::is.na(value)) return(FALSE)
+    if (base::is.numeric(default)) return(base::isTRUE(base::as.numeric(value) == default))
+    base::identical(base::as.vector(value), base::as.vector(default))
+  }
+  base::sum(!base::vapply(hidden, same, base::logical(1))) + base::as.integer(n_pairing > 0)
+}
+
+compare_signatures_summary <- function(n1, n2 = 0L, two_lists = FALSE, problem = NULL) {
+  if (!base::is.null(problem) && base::nzchar(problem)) {
+    return(base::list(text = problem, warn = TRUE))
+  }
+  if (base::isTRUE(two_lists)) {
+    if (n1 < 1 || n2 < 1) {
+      return(base::list(text = "Add at least one signature to each list.", warn = TRUE))
+    }
+    return(base::list(text = base::sprintf("%d in List 1 against %d in List 2", n1, n2), warn = FALSE))
+  }
+  if (n1 < 2) {
+    return(base::list(text = "Add at least two signatures to List 1, or switch on List 2.", warn = TRUE))
+  }
+  base::list(text = base::sprintf("%d signatures, compared with each other", n1), warn = FALSE)
+}
+
+compare_comparison_summary <- function(settings, n_pairing = 0L) {
+  method <- settings$method %||% COMPARE_DEFAULTS$method
+  label <- base::names(COMPARE_METHOD_LABELS)[base::match(method, COMPARE_METHOD_LABELS)]
+  changed <- compare_changed_options(settings, n_pairing)
+  cutoff <- function(value) if (base::length(value) != 1 || base::is.na(value)) "missing" else base::format(value)
+  score <- cutoff(settings$score_cutoff)
+  adj_p <- cutoff(settings$adj_p_cutoff)
+  parts <- c(
+    if (base::is.na(label)) method else label,
+    base::sprintf("score %s", score),
+    base::sprintf("adj. p %s", adj_p),
+    if (changed > 0) base::sprintf("%d option%s changed", changed, if (changed == 1) "" else "s")
+  )
+  # A cleared cutoff stops the run, so the closed step says so.
+  base::list(text = base::paste(parts, collapse = ", "), warn = "missing" %in% c(score, adj_p))
+}
+
+# Short method names for the summary line (the dropdown's own labels are longer).
+COMPARE_METHOD_LABELS <- c("Overlap" = "overlap", "KS rank" = "ks_rank", "KS score" = "ks_score", "GSEA" = "gsea")

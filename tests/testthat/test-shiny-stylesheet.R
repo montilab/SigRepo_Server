@@ -8,9 +8,14 @@ app_dir <- testthat::test_path("../../legacy_app")
 css_dir <- file.path(app_dir, "www", "assets", "css")
 stylesheet <- file.path(css_dir, "sigrepo.css")
 
-app_r_files <- list.files(
-  file.path(app_dir, c("app_src", "modules", "modals")),
-  pattern = "[.]R$", full.names = TRUE
+# utils/utils.R holds the UI helpers the modules share (the step cards); the
+# other utils files build no markup, and their S3 class names are not CSS.
+app_r_files <- c(
+  list.files(
+    file.path(app_dir, c("app_src", "modules", "modals")),
+    pattern = "[.]R$", full.names = TRUE
+  ),
+  file.path(app_dir, "utils", "utils.R")
 )
 
 read_app_file <- function(path) readLines(path, warn = FALSE)

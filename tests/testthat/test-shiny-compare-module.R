@@ -221,3 +221,110 @@ test_that("the heatmap and tables render from a finished comparison", {
     expect_match(output$r_call, "SigRepo::compareSignatures(", fixed = TRUE)
   })
 })
+
+# ---- collapsing steps ----------------------------------------------------------
+
+test_that("the tab is two step cards and a run bar, with every input still on the page", {
+  html <- as.character(htmltools::renderTags(compare_module_ui("c"))$html)
+  has_id <- function(id) grepl(sprintf('id="c-%s"', id), html, fixed = TRUE)
+  for (id in c("step1", "step2", "step2_reset", "lists", "results")) expect_true(has_id(id), info = id)
+  expect_false(has_id("step3"))
+  expect_match(html, 'id="c-step1" class="card sr-step-card is-open"', fixed = TRUE)
+  expect_match(html, 'id="c-lists" class="sr-single-list"', fixed = TRUE)
+  expect_match(html, "sr-runbar", fixed = TRUE)
+  expect_false(grepl("sr-columns", html, fixed = TRUE))
+  inputs <- c(
+    "list1_table", "list1_upload", "list1_clear", "list2_table", "list2_upload", "list2_clear", "two_lists",
+    "method", "score_cutoff", "adj_p_cutoff", "min_features", "max_feature", "alternative", "p_adjust_method",
+    "adjust", "gsea_score", "min_size", "max_size", "background", "feature_col", "score_col", "adj_p_col",
+    "p_value_col", "group_col", "pairing1_ui", "pairing2_ui", "method_help", "run", "run_readiness"
+  )
+  for (id in inputs) expect_true(has_id(id), info = id)
+})
+
+test_that("each step's summary line follows its inputs, and an unreadable upload shows on the closed step", {
+  skip_without_two_list_client()
+  sigs <- compare_example_data("compare_signatures_example")[1:3]
+  run_compare_module({
+    session$setInputs(two_lists = FALSE, method = "overlap")
+    expect_match(output$step1_summary$html, "Add at least two signatures to List 1")
+    expect_match(output$step1_summary$html, "is-warn")
+    expect_match(output$step2_summary$html, "Overlap, score 0, adj. p 0.05")
+    expect_false(grepl("changed", output$step2_summary$html))
+
+    session$setInputs(list1_upload = compare_upload_of(sigs))
+    expect_match(output$step1_summary$html, "3 signatures, compared with each other")
+    expect_false(grepl("is-warn", output$step1_summary$html))
+
+    session$setInputs(min_features = 10)
+    expect_match(output$step2_summary$html, "1 option changed")
+    session$setInputs(method = "gsea", max_size = 20)
+    expect_match(output$step2_summary$html, "GSEA, score 0, adj. p 0.05, 2 options changed")
+  })
+
+  path <- tempfile(fileext = ".rds")
+  saveRDS(list(1, 2), path)
+  bad <- data.frame(name = "junk.rds", size = 1, type = "", datapath = path, stringsAsFactors = FALSE)
+  run_compare_module({
+    session$setInputs(list1_upload = bad, two_lists = FALSE, method = "overlap")
+    expect_match(output$step1_summary$html, "junk.rds")
+    expect_match(output$step1_summary$html, "is-warn")
+  })
+})
+
+test_that("a run closes the steps, works from closed steps, and goes stale when a setting changes", {
+  skip_without_two_list_client()
+  sigs <- compare_example_data("compare_signatures_example")[1:3]
+  run_compare_module({
+    steps <- session$returned$steps
+    session$setInputs(
+      list1_upload = compare_upload_of(sigs), two_lists = FALSE, method = "overlap",
+      score_cutoff = log2(1.025), adj_p_cutoff = 0.01, min_features = 10, max_feature = 500
+    )
+    expect_identical(steps$open(), 1L)
+    session$setInputs(step1_continue = 1)
+    expect_identical(steps$open(), 2L)
+    session$setInputs(step2_continue = 1)
+    expect_null(steps$open())
+    session$setInputs(goto_step = 1)
+    expect_identical(steps$open(), 1L)
+
+    session$setInputs(run = 1)
+    expect_null(steps$open())
+    state <- session$returned$run_state()
+    expect_null(state$error)
+    expect_equal(rownames(state$result$comparisons$level1_vs_level1$jaccard), names(sigs))
+    expect_false(grepl("settings have changed", output$run_messages$html))
+
+    session$setInputs(adj_p_cutoff = 0.05)
+    expect_match(output$run_messages$html, "settings have changed since this run")
+    session$setInputs(run = 2)
+    expect_false(grepl("settings have changed", output$run_messages$html))
+  })
+})
+
+test_that("Reset to defaults asks the browser to restore every hidden setting", {
+  sent <- list()
+  record <- function(session, inputId, ..., value = NULL, selected = NULL) {
+    sent[[inputId]] <<- if (is.null(selected)) value else selected
+  }
+  testthat::local_mocked_bindings(
+    updateNumericInput = record, updateSelectInput = record, updateCheckboxInput = record,
+    updateTextInput = record, updateTextAreaInput = record, .package = "shiny"
+  )
+  run_compare_module({
+    session$setInputs(two_lists = FALSE, method = "gsea", max_size = 20, min_features = 10, background = "TP53")
+    session$setInputs(step2_reset = 1)
+  })
+  expect_equal(sent$min_features, COMPARE_DEFAULTS$min_features)
+  expect_equal(sent$max_feature, COMPARE_DEFAULTS$max_feature)
+  expect_true(is.na(sent$max_size))
+  expect_equal(sent$min_size, COMPARE_DEFAULTS$minSize)
+  expect_equal(sent$background, "")
+  expect_equal(sent$alternative, COMPARE_DEFAULTS$alternative)
+  expect_equal(sent$p_adjust_method, COMPARE_DEFAULTS$p_adjust_method)
+  expect_equal(sent$adjust, COMPARE_DEFAULTS$adjust)
+  expect_equal(sent$gsea_score, COMPARE_DEFAULTS$gsea_score)
+  expect_equal(sent[c("feature_col", "score_col", "adj_p_col", "p_value_col", "group_col")],
+               COMPARE_DEFAULTS[c("feature_col", "score_col", "adj_p_col", "p_value_col", "group_col")])
+})

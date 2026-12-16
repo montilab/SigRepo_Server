@@ -196,7 +196,8 @@ DatatableFX <- function(df,
                         escape = TRUE,
                         column_labels = NULL,
                         numeric_sort_columns = integer(0),
-                        vocabulary_filters = NULL) {
+                        vocabulary_filters = NULL,
+                        picker = FALSE) {
 
   # Check if df is valid
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0) {
@@ -242,6 +243,32 @@ DatatableFX <- function(df,
     dropdown_callback <- list(callback = vocabulary_filter_js())
   }
 
+  # A picker is a table rows are chosen from inside a form (Annotate, Compare):
+  # it keeps the search box and paging, and drops the per column filter row and
+  # the export and column buttons, which belong to tables that are read.
+  if (base::isTRUE(picker)) {
+    return(do.call(DT::datatable, c(dropdown_callback, list(
+      data = df,
+      filter = "none",
+      colnames = column_labels,
+      options = c(dropdown_options, list(
+        pageLength = 50,
+        lengthMenu = c(10, 25, 50, 100, 500, -1),
+        scrollY = scrollY,
+        scrollX = TRUE,
+        paging = TRUE,
+        ordering = TRUE,
+        order = list(),
+        dom = "frtip",
+        columnDefs = column_defs
+      )),
+      class = "compact stripe hover nowrap",
+      selection = row_selection,
+      rownames = rownames,
+      escape = escape
+    ))))
+  }
+
   # Render the datatable
   do.call(DT::datatable, c(dropdown_callback, list(
     data = df,
@@ -281,4 +308,122 @@ DatatableFX <- function(df,
     rownames = rownames,
     escape = escape
   )))
+}
+
+
+# ---- collapsing step cards (Annotate and Compare) ---------------------------
+#
+# A page of numbered steps where one step is open at a time. sr_step_card()
+# builds a step: a header that is one link (number, title, a live summary line
+# and "Edit") and a body that shows only while the card carries `is-open`.
+# sr_step_server() owns which step is open. Inputs inside a closed step keep
+# their values, so a run never depends on what is on screen.
+
+#' @param ns The module's namespace function.
+#' @param n Step number; the card is `ns("step<n>")`.
+#' @param title Step title.
+#' @param ... The step's main controls.
+#' @param more Rarely changed controls, shown behind "More options".
+#' @param reset Whether "More options" ends with a "Reset to defaults" link
+#'   (`ns("step<n>_reset")`).
+#' @param about Help text, shown behind "About this step".
+#' @param open Whether the step starts open.
+sr_step_card <- function(ns, n, title, ..., more = NULL, reset = FALSE, about = NULL, open = FALSE) {
+  step_id <- function(suffix = "") ns(base::paste0("step", n, suffix))
+  shiny::div(
+    id = step_id(),
+    class = base::paste(c("card sr-step-card", if (base::isTRUE(open)) "is-open"), collapse = " "),
+    shiny::actionLink(
+      step_id("_open"),
+      label = shiny::tagList(
+        shiny::span(class = "sr-step-num", n),
+        shiny::span(class = "sr-step-title", title),
+        shiny::uiOutput(step_id("_summary"), inline = TRUE),
+        shiny::span(class = "sr-step-edit", "Edit")
+      ),
+      class = "sr-step-head"
+    ),
+    shiny::div(
+      class = "sr-step-body",
+      ...,
+      if (!base::is.null(more)) {
+        shiny::tags$details(
+          class = "sr-more",
+          shiny::tags$summary("More options"),
+          more,
+          if (base::isTRUE(reset)) {
+            shiny::div(class = "sr-actions", shiny::actionLink(step_id("_reset"), "Reset to defaults", icon = shiny::icon("rotate-left")))
+          }
+        )
+      },
+      if (!base::is.null(about)) {
+        shiny::tags$details(class = "sr-about", shiny::tags$summary("About this step"), about)
+      },
+      shiny::div(class = "sr-actions sr-step-foot", shiny::actionButton(step_id("_continue"), "Continue"))
+    )
+  )
+}
+
+# A step's summary line: list(text, warn). `warn` marks a step that still
+# blocks the run or holds an error, so a closed step cannot hide a problem.
+sr_step_summary_ui <- function(summary) {
+  shiny::span(
+    class = base::paste(c("sr-step-summary", if (base::isTRUE(summary$warn)) "is-warn"), collapse = " "),
+    summary$text
+  )
+}
+
+# "a, b, c and 7 more".
+sr_name_list <- function(names, max = 3) {
+  names <- base::as.character(names)
+  if (base::length(names) <= max) return(base::paste(names, collapse = ", "))
+  base::sprintf("%s and %d more", base::paste(utils::head(names, max), collapse = ", "), base::length(names) - max)
+}
+
+# The script that shows one step and hides the rest. Shiny is told through the
+# `shown`/`hidden` events so outputs in the opened step render, and DataTables
+# drawn while hidden get their header widths recomputed.
+sr_step_js <- function(ids, open) {
+  base::sprintf(
+    base::paste(
+      "(function(ids, open) {",
+      "  ids.forEach(function(id, i) {",
+      "    var card = document.getElementById(id);",
+      "    if (!card) return;",
+      "    var isOpen = (i + 1) === open;",
+      "    card.classList.toggle('is-open', isOpen);",
+      "    $(card).find('.sr-step-body').trigger(isOpen ? 'shown' : 'hidden');",
+      "  });",
+      "  if (open && $.fn.dataTable) {",
+      "    setTimeout(function() { $.fn.dataTable.tables({ visible: true, api: true }).columns.adjust(); }, 0);",
+      "  }",
+      "})(%s, %s);",
+      sep = "\n"
+    ),
+    jsonlite::toJSON(base::as.character(ids)),
+    if (base::is.null(open)) "null" else base::as.integer(open)
+  )
+}
+
+#' @return list(open = reactiveVal holding the open step or NULL, set = function(n)).
+sr_step_server <- function(input, session, n_steps, initial = 1L) {
+  open <- shiny::reactiveVal(initial)
+  set <- function(n) {
+    open(if (base::is.null(n) || base::is.na(n) || n < 1 || n > n_steps) NULL else base::as.integer(n))
+  }
+
+  base::lapply(base::seq_len(n_steps), function(k) {
+    shiny::observeEvent(input[[base::paste0("step", k, "_open")]], {
+      set(if (base::identical(open(), k)) NULL else k)
+    })
+    shiny::observeEvent(input[[base::paste0("step", k, "_continue")]], {
+      set(if (k < n_steps) k + 1L else NULL)
+    })
+  })
+
+  shiny::observeEvent(open(), {
+    shinyjs::runjs(sr_step_js(session$ns(base::paste0("step", base::seq_len(n_steps))), open()))
+  }, ignoreNULL = FALSE, ignoreInit = TRUE)
+
+  base::list(open = open, set = set)
 }

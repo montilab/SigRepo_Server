@@ -28,12 +28,8 @@ compare_module_ui <- function(id) {
     tagList(label, " ", span(class = "sr-default", compare_default_text(name)))
   }
 
-  list_panel <- function(k, title, description) {
-    div(
-      class = "sr-section",
-      tags$h4(title),
-      tags$p(class = "sr-muted", description),
-      tags$label("Pick from the repository"),
+  list_panel <- function(k) {
+    tagList(
       div(
         class = "sr-facets",
         lapply(names(COMPARE_FACETS), function(facet) {
@@ -48,7 +44,7 @@ compare_module_ui <- function(id) {
       br(),
       fileInput(
         ns(paste0("list", k, "_upload")),
-        "Upload OmicSignature .rds",
+        "Or upload OmicSignature .rds",
         multiple = TRUE,
         accept = ".rds",
         width = "100%"
@@ -79,47 +75,47 @@ compare_module_ui <- function(id) {
       ),
 
       div(
-        class = "sr-columns",
-        div(
-          class = "sr-column",
+        class = "sr-steps",
+
+        sr_step_card(
+          ns, 1, "Signatures", open = TRUE,
+          checkboxInput(ns("two_lists"), strong("Compare against a second list (List 2)"), value = FALSE),
           div(
-            class = "card",
-            span(class = "sr-step", "Step 1"),
-            tags$h3("Signatures"),
-            list_panel(
-              1, "List 1",
-              "Each signature here is compared against every other one, or against List 2 when it is switched on. List 1 is the rows of every result."
-            ),
-            div(
-              class = "sr-section",
-              checkboxInput(ns("two_lists"), strong("Compare against a second list (List 2)"), value = FALSE),
-              conditionalPanel(
-                condition = "input.two_lists",
-                ns = ns,
-                list_panel(
-                  2, "List 2",
-                  "The columns of every result. For KS and GSEA this is the ranking side: its signatures must be bi-directional with a difexp table."
-                )
-              )
+            id = ns("lists"),
+            class = "sr-single-list",
+            tabsetPanel(
+              id = ns("list_tabs"),
+              tabPanel("List 1", list_panel(1)),
+              tabPanel("List 2", list_panel(2))
             )
+          ),
+          about = tagList(
+            tags$p(
+              "List 1: each signature here is compared against every other one, or against List 2 when it is switched on.",
+              "List 1 is the rows of every result."
+            ),
+            tags$p(
+              "List 2: the columns of every result. For KS and GSEA this is the ranking side:",
+              "its signatures must be bi-directional with a difexp table."
+            ),
+            tags$p("Picks are kept by signature, so they stay when the filters change.")
           )
         ),
 
-        div(
-          class = "sr-column",
+        sr_step_card(
+          ns, 2, "Comparison",
+          selectInput(ns("method"), "Method", choices = COMPARE_METHOD_CHOICES, selected = COMPARE_DEFAULTS$method),
           div(
-            class = "card",
-            span(class = "sr-step", "Step 2"),
-            tags$h3("Comparison"),
-            selectInput(ns("method"), tagList("Method", " ", span(class = "sr-default", "default (Overlap)")),
-                        choices = COMPARE_METHOD_CHOICES, selected = COMPARE_DEFAULTS$method),
-            uiOutput(ns("method_help")),
+            class = "sr-form-grid",
+            numericInput(ns("score_cutoff"), "Score cutoff (|score| ≥)",
+                         value = COMPARE_DEFAULTS$score_cutoff, min = 0, step = 0.1),
+            numericInput(ns("adj_p_cutoff"), "Adj. p cutoff (≤)",
+                         value = COMPARE_DEFAULTS$adj_p_cutoff, min = 0, max = 1, step = 0.01)
+          ),
+          reset = TRUE,
+          more = tagList(
             div(
               class = "sr-form-grid",
-              numericInput(ns("score_cutoff"), with_default("Score cutoff (|score| ≥)", "score_cutoff"),
-                           value = COMPARE_DEFAULTS$score_cutoff, min = 0, step = 0.1),
-              numericInput(ns("adj_p_cutoff"), with_default("Adj. p cutoff (≤)", "adj_p_cutoff"),
-                           value = COMPARE_DEFAULTS$adj_p_cutoff, min = 0, max = 1, step = 0.01),
               numericInput(ns("min_features"), with_default("Min features", "min_features"),
                            value = COMPARE_DEFAULTS$min_features, min = 3, step = 1),
               numericInput(ns("max_feature"), with_default("Max features", "max_feature"),
@@ -145,52 +141,54 @@ compare_module_ui <- function(id) {
                              value = NA, min = 1, step = 1)
               )
             ),
-            tags$details(
-              tags$summary(strong("Advanced: background, columns, label pairing")),
-              br(),
-              textAreaInput(
-                ns("background"),
-                with_default("Background features (overlap tests)", "background"),
-                placeholder = "Leave blank to use every feature in the compared signatures",
-                rows = 3,
-                width = "100%"
-              ),
-              div(
-                class = "sr-form-grid",
-                textInput(ns("feature_col"), with_default("Feature column", "feature_col"), value = COMPARE_DEFAULTS$feature_col),
-                textInput(ns("score_col"), with_default("Score column", "score_col"), value = COMPARE_DEFAULTS$score_col),
-                textInput(ns("adj_p_col"), with_default("Adj. p column", "adj_p_col"), value = COMPARE_DEFAULTS$adj_p_col),
-                textInput(ns("p_value_col"), with_default("P-value column", "p_value_col"), value = COMPARE_DEFAULTS$p_value_col)
-              ),
-              helpText(
-                "KS and GSEA rank by the p-value column. A signature without it is ranked by its pvalue column,",
-                "or by the adjusted p-value column if it has neither; the comparison warns when that happens."
-              ),
-              textInput(ns("group_col"), with_default("Group label column", "group_col"), value = COMPARE_DEFAULTS$group_col),
-              tags$h4("Label pairing"),
-              helpText(
-                "Levels are paired by position (level 1 with level 1, level 2 with level 2), using each signature's own",
-                "group_label order unless you set both levels here. Uni-directional signatures have no levels to pair."
-              ),
-              uiOutput(ns("pairing1_ui")),
-              conditionalPanel(condition = "input.two_lists", ns = ns, uiOutput(ns("pairing2_ui")))
-            )
-          ),
-
-          div(
-            class = "card",
-            span(class = "sr-step", "Step 3"),
-            tags$h3("Run"),
-            uiOutput(ns("run_readiness")),
+            tags$h4("Background and columns"),
+            textAreaInput(
+              ns("background"),
+              with_default("Background features (overlap tests)", "background"),
+              placeholder = "Leave blank to use every feature in the compared signatures",
+              rows = 3,
+              width = "100%"
+            ),
             div(
-              class = "sr-actions",
-              actionButton(ns("run"), "Compare signatures", class = "btn-primary", icon = icon("code-compare"))
+              class = "sr-form-grid",
+              textInput(ns("feature_col"), with_default("Feature column", "feature_col"), value = COMPARE_DEFAULTS$feature_col),
+              textInput(ns("score_col"), with_default("Score column", "score_col"), value = COMPARE_DEFAULTS$score_col),
+              textInput(ns("adj_p_col"), with_default("Adj. p column", "adj_p_col"), value = COMPARE_DEFAULTS$adj_p_col),
+              textInput(ns("p_value_col"), with_default("P-value column", "p_value_col"), value = COMPARE_DEFAULTS$p_value_col),
+              textInput(ns("group_col"), with_default("Group label column", "group_col"), value = COMPARE_DEFAULTS$group_col)
+            ),
+            tags$h4("Label pairing"),
+            uiOutput(ns("pairing1_ui")),
+            conditionalPanel(condition = "input.two_lists", ns = ns, uiOutput(ns("pairing2_ui")))
+          ),
+          about = tagList(
+            uiOutput(ns("method_help")),
+            tags$p(
+              "KS and GSEA rank by the p-value column. A signature without it is ranked by its pvalue column,",
+              "or by the adjusted p-value column if it has neither; the comparison warns when that happens."
+            ),
+            tags$p(
+              "Label pairing: levels are paired by position (level 1 with level 1, level 2 with level 2), using each signature's own",
+              "group_label order unless you set both levels under More options. Uni-directional signatures have no levels to pair."
             )
           )
         )
       ),
 
       div(
+        class = "card sr-runbar",
+        div(
+          class = "sr-runbar-row",
+          uiOutput(ns("run_readiness")),
+          div(
+            class = "sr-actions",
+            actionButton(ns("run"), "Compare signatures", class = "btn-primary", icon = icon("code-compare"))
+          )
+        )
+      ),
+
+      div(
+        id = ns("results"),
         class = "card",
         span(class = "sr-step", "Results"),
         uiOutput(ns("run_messages")),
@@ -320,7 +318,7 @@ compare_module_server <- function(id, signature_db, user_conn_handler) {
       output[[table_id]] <- DT::renderDT({
         view <- views[[k]]()
         selected <- which(as.character(view$signature_id) %in% isolate(picks[[k]]()))
-        DatatableFX(view, hidden_columns = integer(), scrollY = "260px",
+        DatatableFX(view, hidden_columns = integer(), scrollY = "260px", picker = TRUE,
                     row_selection = list(mode = "multiple", selected = selected))
       }, server = TRUE)
 
@@ -489,8 +487,96 @@ compare_module_server <- function(id, signature_db, user_conn_handler) {
 
     output$run_readiness <- renderUI({
       r <- readiness()
-      helpText(r$message)
+      div(
+        class = "sr-readiness",
+        if (r$ready) {
+          div(class = "sr-ok", icon("circle-check"), " Ready: ", r$message)
+        } else {
+          tags$ul(tags$li(class = "sr-problem", tags$a(
+            href = "#",
+            onclick = sprintf("Shiny.setInputValue('%s', 1, {priority: 'event'}); return false;", ns("goto_step")),
+            r$message
+          )))
+        }
+      )
     })
+
+    # ---- steps ----------------------------------------------------------------
+
+    steps <- sr_step_server(input, session, 2)
+
+    observeEvent(input$goto_step, steps$set(input$goto_step))
+
+    # The two lists are tabs; with one list the tab strip is hidden and List 1
+    # is the tab on show.
+    observeEvent(input$two_lists, {
+      two <- isTRUE(input$two_lists)
+      shinyjs::toggleClass("lists", "sr-single-list", condition = !two)
+      updateTabsetPanel(session, "list_tabs", selected = if (two) "List 2" else "List 1")
+    }, ignoreInit = TRUE)
+
+    # How many signatures carry a typed label pairing (0 when one is half
+    # filled: the run reports that).
+    n_pairing <- reactive({
+      lists <- if (isTRUE(input$two_lists)) 1:2 else 1
+      sum(vapply(lists, function(k) tryCatch(length(read_pairing(k)), error = function(e) 1L), integer(1)))
+    })
+
+    output$step1_summary <- renderUI({
+      two <- isTRUE(input$two_lists)
+      lists <- if (two) 1:2 else 1
+      errors <- unlist(lapply(lists, function(k) requests[[k]]()$upload_error))
+      sr_step_summary_ui(compare_signatures_summary(
+        nrow(previews[[1]]()), if (two) nrow(previews[[2]]()) else 0L, two_lists = two,
+        problem = if (length(errors) > 0) errors[1]
+      ))
+    })
+
+    output$step2_summary <- renderUI({
+      sr_step_summary_ui(compare_comparison_summary(settings(), n_pairing()))
+    })
+
+    observeEvent(input$step2_reset, {
+      d <- COMPARE_DEFAULTS
+      updateNumericInput(session, "min_features", value = d$min_features)
+      updateNumericInput(session, "max_feature", value = d$max_feature)
+      updateSelectInput(session, "alternative", selected = d$alternative)
+      updateSelectInput(session, "p_adjust_method", selected = d$p_adjust_method)
+      updateCheckboxInput(session, "adjust", value = d$adjust)
+      updateSelectInput(session, "gsea_score", selected = d$gsea_score)
+      updateNumericInput(session, "min_size", value = d$minSize)
+      updateNumericInput(session, "max_size", value = NA)
+      updateTextAreaInput(session, "background", value = "")
+      for (nm in c("feature_col", "score_col", "adj_p_col", "p_value_col", "group_col")) {
+        updateTextInput(session, nm, value = d[[nm]])
+      }
+      for (k in 1:2) {
+        for (ids in pairing_input_ids(k)) {
+          updateTextInput(session, ids[["level1"]], value = "")
+          updateTextInput(session, ids[["level2"]], value = "")
+        }
+      }
+    })
+
+    # Help and pairing inputs sit inside <details>, which opens without telling
+    # Shiny; they render while closed so they are there when it opens.
+    for (name in c("method_help", "pairing1_ui", "pairing2_ui")) {
+      outputOptions(output, name, suspendWhenHidden = FALSE)
+    }
+
+    # What a run depends on, to tell when the inputs have moved on from it.
+    run_key <- function() {
+      two <- isTRUE(input$two_lists)
+      lists <- if (two) 1:2 else 1
+      digest::digest(list(
+        settings(), two,
+        lapply(lists, function(k) {
+          r <- requests[[k]]()
+          # The upload's temp path too: a replaced file can keep its list names.
+          list(r$signature_ids, names(r$omic_signatures), input[[paste0("list", k, "_upload")]]$datapath, tryCatch(read_pairing(k), error = function(e) "invalid"))
+        })
+      ), algo = "md5")
+    }
 
     observe({
       shinyjs::toggleState("run", condition = readiness()$ready)
@@ -520,6 +606,7 @@ compare_module_server <- function(id, signature_db, user_conn_handler) {
         run_state(list(args = NULL, result = NULL, warnings = character(), error = prepared$error))
         return()
       }
+      steps$set(NULL)
 
       outcome <- withProgress(message = "Comparing signatures", detail = "Fetching and comparing; this can take a while for GSEA.", value = 0.2, {
         compare_run(prepared$args)
@@ -527,12 +614,21 @@ compare_module_server <- function(id, signature_db, user_conn_handler) {
       run_state(c(
         list(
           args = prepared$args,
+          key = run_key(),
           previews = if (two) list(previews[[1]](), previews[[2]]()) else list(previews[[1]]()),
           stamp = format(Sys.time(), "%Y%m%d_%H%M%S")
         ),
         outcome
       ))
     })
+
+    # A finished run brings its results into view.
+    observeEvent(run_state(), {
+      # After the flush, so the results are on the page to scroll to.
+      session$onFlushed(function() {
+        shinyjs::runjs(sprintf("document.getElementById('%s').scrollIntoView({behavior: 'smooth', block: 'start'});", ns("results")))
+      }, once = TRUE)
+    }, ignoreInit = TRUE)
 
     result <- reactive({
       run_state()$result
@@ -556,6 +652,9 @@ compare_module_server <- function(id, signature_db, user_conn_handler) {
             strong(sprintf("%d warning%s from the comparison", length(state$warnings), if (length(state$warnings) == 1) "" else "s")),
             lapply(state$warnings, function(w) div(class = "sr-message", w))
           )
+        },
+        if (!is.null(state$result) && !identical(run_key(), state$key)) {
+          div(class = "alert alert-info", icon("circle-info"), " The settings have changed since this run. Run again to update the results.")
         }
       )
     })
@@ -834,6 +933,6 @@ compare_module_server <- function(id, signature_db, user_conn_handler) {
       content = function(file) saveRDS(result(), file)
     )
 
-    list(run_state = run_state, pairing_input_ids = pairing_input_ids, previews = previews)
+    list(run_state = run_state, pairing_input_ids = pairing_input_ids, previews = previews, steps = steps, settings = settings)
   })
 }
