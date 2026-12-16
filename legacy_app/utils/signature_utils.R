@@ -461,6 +461,33 @@ split_pills <- function(x) {
   items[nzchar(items)]
 }
 
+#' The pairs held in a signature's `others` field.
+#'
+#' SigRepo stores `others` as one string, "key: <value>;key: <value>". This
+#' reads it back into its pairs so the page can show a row for each.
+#'
+#' @param x A single string.
+#'
+#' @return A named character vector, key to value, in stored order with empty
+#'   values left out; NULL when `x` is empty or is not wholly in that form
+#'   (free text, which is then shown as it is).
+#' @export
+split_others_pairs <- function(x) {
+  if (!has_display_value(x)) {
+    return(NULL)
+  }
+  text <- trimws(as.character(x[1]))
+  pair <- "[^:;<>]+:\\s*<[^<>]*>"
+  found <- regmatches(text, gregexpr(pair, text))[[1]]
+  if (length(found) == 0 || nzchar(gsub("[;[:space:]]", "", gsub(pair, "", text)))) {
+    return(NULL)
+  }
+  keys <- trimws(sub(":\\s*<[^<>]*>$", "", found))
+  values <- trimws(sub("^[^<>]*<([^<>]*)>$", "\\1", found))
+  filled <- vapply(values, has_display_value, logical(1))
+  stats::setNames(values, keys)[filled]
+}
+
 # A whole number with thousands separators, or a cutoff without the
 # scientific notation as.character() gives small values.
 format_display_number <- function(x) {
@@ -483,8 +510,9 @@ signature_chips <- function(sig) {
 }
 
 # The signature page's metadata, as headed sections of fields. `kind` says how
-# a field is drawn: plain text, a count, a list of pills, or a yes/no badge
-# reading SIGNATURE_FLAG_LABELS.
+# a field is drawn: plain text, a count, a list of pills, a yes/no badge
+# reading SIGNATURE_FLAG_LABELS, or pairs: one stored string of
+# "key: <value>" pairs that becomes a text row per pair (split_others_pairs()).
 SIGNATURE_METADATA_SECTIONS <- list(
   list(title = "Cutoffs and thresholds", fields = list(
     list(key = "score_cutoff", label = "Score cutoff", kind = "text"),
@@ -500,8 +528,10 @@ SIGNATURE_METADATA_SECTIONS <- list(
   list(title = "Details", fields = list(
     list(key = "covariates", label = "Covariates", kind = "pills"),
     list(key = "keywords", label = "Keywords", kind = "pills"),
-    list(key = "PMID", label = "PMID", kind = "text"),
-    list(key = "others", label = "Others", kind = "text")
+    list(key = "PMID", label = "PMID", kind = "text")
+  )),
+  list(title = "Other details", fields = list(
+    list(key = "others", label = "Others", kind = "pairs")
   )),
   list(title = "Provenance", fields = list(
     list(key = "user_name", label = "Owner", kind = "text"),
@@ -555,8 +585,24 @@ signature_metadata_sections <- function(sig) {
     list(label = field$label, kind = "text", value = value)
   }
 
+  # A pairs field becomes one text row per pair, labelled by its key. A value
+  # that is not in the pair form stays a single row under the field's label.
+  shown_fields <- function(field) {
+    if (identical(field$kind, "pairs") && field$key %in% names(sig)) {
+      pairs <- split_others_pairs(sig[[field$key]][1])
+      if (!is.null(pairs)) {
+        return(unname(Map(
+          function(key, value) list(label = gsub("_", " ", key, fixed = TRUE), kind = "text", value = value),
+          names(pairs), pairs
+        )))
+      }
+    }
+    one <- shown_field(field)
+    if (is.null(one)) list() else list(one)
+  }
+
   sections <- lapply(SIGNATURE_METADATA_SECTIONS, function(section) {
-    list(title = section$title, fields = Filter(Negate(is.null), lapply(section$fields, shown_field)))
+    list(title = section$title, fields = do.call(c, c(list(list()), lapply(section$fields, shown_fields))))
   })
   Filter(function(section) length(section$fields) > 0, sections)
 }
