@@ -550,8 +550,9 @@ store_difexp <- function(res, api_key, signature_hashkey, difexp){
 #* Get difexp from the database
 #* @param api_key
 #* @param signature_hashkey
+#* @param format "columns" returns the table once as column-oriented JSON; omit it for the original response
 #' @get /get_difexp
-get_difexp <- function(res, api_key, signature_hashkey){
+get_difexp <- function(res, api_key, signature_hashkey, format = ""){
   auth <- validate_api_key(res, api_key)
   if (is_json_error(auth)) {
     return(auth)
@@ -562,8 +563,22 @@ get_difexp <- function(res, api_key, signature_hashkey){
   }
   signature_hashkey <- base::trimws(signature_hashkey[1])
 
+  difexp_format <- resolve_difexp_format(format)
+  if (base::is.na(difexp_format)) {
+    return(json_error(res, 400, base::sprintf(
+      "format must be one of %s.", base::paste(base::sprintf("'%s'", difexp_formats), collapse = ", ")
+    )))
+  }
+
   difexp <- load_difexp_rds(difexp_dir, signature_hashkey)
   if (!is.null(difexp)) {
+    if (difexp_format == "columns") {
+      # Returning `res` itself bypasses plumber's serializer, so the JSON is
+      # sent exactly once instead of being wrapped as a string literal.
+      res$setHeader("Content-Type", "application/json; charset=utf-8")
+      res$body <- base::as.character(difexp_to_column_json(difexp))
+      return(res)
+    }
     return(difexp_to_json(difexp))
   }
 
