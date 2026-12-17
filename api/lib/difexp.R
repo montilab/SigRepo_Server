@@ -39,3 +39,27 @@ delete_difexp_rds <- function(difexp_dir, signature_hashkey) {
 difexp_to_json <- function(difexp) {
   jsonlite::toJSON(difexp, pretty = TRUE, digits = NA)
 }
+
+# The formats /get_difexp answers in. "legacy" is the original response: the
+# row-oriented JSON above, which plumber's default serializer then wraps as a
+# JSON string literal, so clients decode it twice. Installed clients up to
+# SigRepo 1.2.0 rely on that, so it stays the default. "columns" is the table
+# once, column-oriented and not pretty-printed: about a third of the size and
+# four times faster to parse (#174, montilab/SigRepo#261).
+difexp_formats <- c("legacy", "columns")
+
+# NA when `format` is not one of difexp_formats; a missing or empty value is
+# the default, "legacy".
+resolve_difexp_format <- function(format) {
+  if (base::missing(format) || base::length(format) == 0 || base::is.na(format[1]) || base::trimws(format[1]) == "") {
+    return("legacy")
+  }
+  format <- base::tolower(base::trimws(format[1]))
+  if (format %in% difexp_formats) format else NA_character_
+}
+
+# Same values and precision as difexp_to_json(); only the shape and the
+# whitespace differ.
+difexp_to_column_json <- function(difexp) {
+  jsonlite::toJSON(difexp, dataframe = "columns", digits = NA, na = "null")
+}
