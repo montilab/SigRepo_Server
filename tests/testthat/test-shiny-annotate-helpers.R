@@ -319,12 +319,15 @@ test_that("running keeps warnings and returns errors", {
   expect_identical(bad$error, "No query is left.")
 
   skip_without_hyper_client()
+  llfs <- annotate_llfs()
   preview <- annotate_preview(
-    annotate_build_args("upload", NULL, omic_signatures = list(LLFS = annotate_llfs()), genesets = annotate_fixture_genesets(),
+    annotate_build_args("upload", NULL, omic_signatures = list(LLFS = llfs), genesets = annotate_fixture_genesets(),
                         settings = annotate_settings())
   )
   expect_null(preview$error)
-  expect_identical(preview$result$info$query, c("LLFS | Group1", "LLFS | Group2"))
+  # One query per group, named by the fixture's own labels: SigRepo#291
+  # renamed them (Group1/Group2 to Older/Younger), so read them, not a copy.
+  expect_setequal(preview$result$info$query, paste("LLFS |", unique(as.character(llfs$signature$group_label))))
 })
 
 # ---- reading results ------------------------------------------------------------------
